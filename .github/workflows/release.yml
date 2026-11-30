@@ -105,7 +105,8 @@ jobs:
         if: inputs.publish_image
         run: |
           IMAGE="${{ steps.image.outputs.name }}:${{ steps.release.outputs.version }}"
-          for path in tests frontend/e2e requirements-dev.txt; do
+          for path in tests test frontend/test frontend/e2e frontend/test-results \
+                      requirements-dev.txt docs; do
             if docker run --rm --entrypoint test "$IMAGE" ! -e "/app/$path"; then
               echo "OK: /app/$path not in image"
             else
@@ -113,6 +114,20 @@ jobs:
               exit 1
             fi
           done
+
+      - name: Verify image excludes test files by pattern
+        if: inputs.publish_image
+        run: |
+          IMAGE="${{ steps.image.outputs.name }}:${{ steps.release.outputs.version }}"
+          # 按文件名再查一遍：避免有人把测试放进了 .dockerignore 没覆盖到的目录
+          HITS=$(docker run --rm --entrypoint sh "$IMAGE" -c \
+            'find /app \( -name "test_*.py" -o -name "*_test.py" -o -name "*.test.js" -o -name "*.spec.js" -o -name "conftest.py" \) 2>/dev/null')
+          if [ -n "$HITS" ]; then
+            echo "FAIL: test files found in image:"
+            echo "$HITS"
+            exit 1
+          fi
+          echo "OK: no test files matched by name"
 
       - name: Compose release body
         if: inputs.create_release

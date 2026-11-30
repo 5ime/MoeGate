@@ -153,7 +153,8 @@ class AppConfig:
 
     # 服务
     PORT: int = _get_int_env("API_PORT", 8080)
-    HOST: str = os.getenv("API_HOST", "0.0.0.0")
+    # 默认监听所有网卡，供容器内访问；deploy.md 要求配防火墙或反代限制来源
+    HOST: str = os.getenv("API_HOST", "0.0.0.0")  # nosec B104
     DEBUG: bool = _get_bool_env("API_DEBUG", False)
 
     # 容器
@@ -513,7 +514,8 @@ class AppConfig:
                     "TRUST_PROXY_HEADERS 已启用但未配置 TRUSTED_PROXY_IPS："
                     "将忽略代理头并使用 request.remote_addr（调试模式允许）"
                 )
-        if self.HOST in ("0.0.0.0", "::"):
+        # 检测到全零监听后主动告警，本身不是绑定动作
+        if self.HOST in ("0.0.0.0", "::"):  # nosec B104
             logger.warning(
                 "API_HOST=%s：服务监听所有网卡，请配合防火墙限制 %s 端口访问",
                 self.HOST,

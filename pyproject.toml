@@ -26,6 +26,10 @@ ignore = [
 [tool.pytest.ini_options]
 minversion = "8.0"
 testpaths = ["tests"]
+# 让 tests/conftest.py 里的 `import services` 能拿到仓库根：
+# 默认的 rootdir 插入只保证 tests/ 自身可导入，不保证项目根在 sys.path
+# （CI 上 `pytest` 是独立入口，不像 `python -m pytest` 那样把 cwd 加进去）。
+pythonpath = ["."]
 addopts = "-ra --strict-markers"
 filterwarnings = [
     "ignore::DeprecationWarning:docker.*",

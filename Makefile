@@ -34,7 +34,7 @@ test-frontend: ## 运行前端纯函数测试
 
 lint: ## 静态检查（ruff + bandit）
 	$(RUFF) check app.py config core infra middleware routes services utils tests
-	$(PY) -m bandit -r app.py core config middleware routes services utils -ll -q -b .bandit_baseline.json
+	$(PY) -m bandit -r app.py core config middleware routes services utils -ll -q
 
 lint-fix: ## 自动修复 ruff 可修复项
 	$(RUFF) check --fix app.py config core infra middleware routes services utils tests

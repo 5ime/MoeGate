@@ -3,6 +3,8 @@
 .venv
 .venv*
 venv
+env
+ENV
 .env
 .env.*
 **/__pycache__
@@ -18,12 +20,17 @@ logs
 docs
 tests
 requirements-dev.txt
-.bandit_baseline.json
 frontend/e2e
 frontend/test-results
+frontend/playwright-report
 frontend/playwright.config.js
 frontend/vitest.config.js
+frontend/test/
+test/
+scripts/test/
 **/*.test.js
 **/*.spec.js
+**/*.test.mjs
+**/*.test.cjs
 .vscode
 .idea

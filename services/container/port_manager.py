@@ -135,7 +135,8 @@ def get_port_info(container) -> Dict[str, str]:
         for port, mappings in ports.items():
             if mappings:
                 for mapping in mappings:
-                    if isinstance(mapping, dict) and mapping.get("HostIp") == "0.0.0.0":
+                    # 比较 Docker 回传的 HostIp 值，不是绑定地址
+                    if isinstance(mapping, dict) and mapping.get("HostIp") == "0.0.0.0":  # nosec B104
                         info[port] = mapping.get("HostPort", "")
                         break
 
