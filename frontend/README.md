@@ -5,8 +5,9 @@ MoeGate 的前端管理面板，基于 Vue 3 + Vite + Tailwind CSS 构建。
 ## 技术栈
 
 - **Vue 3** (Composition API)
-- **Vite 5** 构建工具
+- **Vite 8** 构建工具
 - **Tailwind CSS 3** 样式
+- **Pinia** 状态管理
 - **uPlot** 趋势图表
 
 ## 开发
@@ -32,6 +33,14 @@ npm run build
 
 产物输出到 `../static/`，由后端 Flask 自动托管。
 
+## 测试
+
+```bash
+npm test
+```
+
+使用 Node 原生 test runner，只覆盖不依赖 Vue/DOM 的纯函数（`src/utils/*.test.js`），无需额外测试框架。
+
 ## 环境变量
 
 见 [`frontend/.env.example`](./.env.example)。所有 `VITE_` 前缀变量会在构建时注入前端代码。
@@ -47,29 +56,33 @@ WebUI 认证固定为 Cookie Session 模式（登录后写入 HttpOnly Cookie）
 
 ```
 src/
-  App.vue               # 根组件，Tab 导航 + 全局状态
+  App.vue               # 根组件，Tab 导航 + 全局状态 + 错误边界
   main.js               # 入口
-  styles.css             # Tailwind 入口 + 全局样式
+  styles.css            # Tailwind 入口 + 全局样式
   api/
-    client.js            # API 客户端（认证、401 处理、请求封装）
+    client.js           # API 客户端（认证、CSRF、401 处理、超时）
   stores/
-    state.js             # 全局 reactive 状态
-    authStore.js         # 登录 / Session
-    uiStore.js           # UI 状态（详情面板、消息等）
-    containersStore.js   # 容器与 Compose
-    imagesStore.js       # 镜像
-    networksStore.js     # 网络
-    frpStore.js          # FRP
-    systemStore.js       # 系统状态与 Metrics
-    settingsStore.js     # 偏好设置 API
-  composables/           # 可复用组合函数
+    authStore.js        # 登录 / Session / 会话吊销
+    uiStore.js          # UI 状态（消息、详情面板）
+    containersStore.js  # 容器与 Compose
+    imagesStore.js      # 镜像
+    networksStore.js    # 网络
+    frpStore.js         # FRP
+    registriesStore.js  # 私有仓库
+    systemStore.js      # 系统状态与 Metrics
+    settingsStore.js    # 运行态设置
+    logsStore.js        # 容器日志与 SSE
+    trafficStore.js     # 流量取证
+  composables/          # 页面逻辑复用（导航、各页面 actions、弹窗）
+  utils/                # 无框架依赖的纯函数与测试
   components/
-    tabs/                # 各 Tab 页面（容器/创建/镜像/网络/FRP/系统）
-    container/           # 容器相关弹窗
-    frp/                 # FRP 代理弹窗
-    images/              # 镜像详情/拉取弹窗
-    networks/            # 网络表单/详情弹窗
-    system/              # 系统设置弹窗
-    charts/              # 趋势图表
-    ui/                  # 通用 UI 组件（卡片、按钮等）
+    tabs/               # 七个页面（容器/创建/镜像/网络/FRP/系统/配置）
+    container/          # 容器相关弹窗
+    frp/                # FRP 代理弹窗
+    images/             # 镜像详情/拉取弹窗
+    networks/           # 网络表单/详情弹窗
+    system/             # 系统设置弹窗
+    charts/             # 趋势图表
+    ui/                 # 通用 UI 组件（卡片、按钮等）
+    common/             # 错误边界等通用组件
 ```

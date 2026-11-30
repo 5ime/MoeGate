@@ -1,6 +1,9 @@
 """客户端IP解析"""
 import ipaddress
+from typing import Optional
+
 from flask import request
+
 from config import config
 
 
@@ -50,3 +53,19 @@ def get_client_ip() -> str:
         if real_ip:
             return real_ip
     return remote_ip or "unknown"
+
+
+def is_api_caller_allowed(client_ip: Optional[str] = None) -> bool:
+    """白名单为空不限制；非空时仅允许命中的调用方。"""
+    from services import runtime_store
+    runtime_store.reload_from_backend()
+
+    networks = getattr(config, "API_ALLOWED_NETWORKS", None) or []
+    if not networks:
+        return True
+    ip_str = client_ip if client_ip is not None else get_client_ip()
+    try:
+        addr = ipaddress.ip_address(ip_str or "")
+    except ValueError:
+        return False
+    return any(addr in network for network in networks)

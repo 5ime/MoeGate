@@ -1,4 +1,4 @@
-import { computed, inject, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import {
   deleteManagedImage,
@@ -7,7 +7,7 @@ import {
   useImagesStore,
 } from '../stores/imagesStore';
 import { useUiStore } from '../stores/uiStore';
-import { useConfirmAction, useFlashEffect, useInlineError } from './index';
+import { useConfirmAction, useFlashEffect } from './index';
 
 export function useImagesTab() {
   const imagesStore = useImagesStore();
@@ -17,7 +17,6 @@ export function useImagesTab() {
   const refreshing = ref(false);
   const actionPending = ref(false);
   const pulling = ref(false);
-  const imageSourceSettingsOpening = ref(false);
   const detailModal = ref({ open: false, title: '', data: null, loading: false });
   const pullModal = ref({ open: false, image: '' });
   const pullProgressModal = ref({ open: false, payload: null });
@@ -26,8 +25,6 @@ export function useImagesTab() {
 
   const { confirmModal, requestConfirm, onConfirm, onCancelConfirm } = useConfirmAction();
   const { flash, isFlashing } = useFlashEffect();
-  const { errorText, setError, clearError, matchesKey } = useInlineError();
-  const openImageSourcePreferences = inject('openImageSourcePreferences', null);
 
   const filterOptions = [
     { value: 'all', label: '全部受管镜像' },
@@ -90,7 +87,6 @@ export function useImagesTab() {
   }
 
   function openPullModal(defaultImage = '') {
-    clearError();
     pullModal.value = { open: true, image: String(defaultImage || '').trim() };
   }
 
@@ -100,23 +96,6 @@ export function useImagesTab() {
 
   function closeDetailModal() {
     detailModal.value = { open: false, title: '', data: null, loading: false };
-  }
-
-  async function openImageSourceSettings() {
-    if (imageSourceSettingsOpening.value) return;
-    if (typeof openImageSourcePreferences !== 'function') {
-      uiStore.showMessage('镜像源设置入口不可用', 'error');
-      return;
-    }
-
-    imageSourceSettingsOpening.value = true;
-    try {
-      await openImageSourcePreferences();
-    } catch (error) {
-      uiStore.showMessage(error.message || '打开镜像源设置失败', 'error');
-    } finally {
-      imageSourceSettingsOpening.value = false;
-    }
   }
 
   async function refresh() {
@@ -133,12 +112,10 @@ export function useImagesTab() {
   async function submitPull() {
     const image = String(pullModal.value.image || '').trim();
     if (!image) {
-      setError('pull', '请填写镜像名称');
       uiStore.showMessage('请填写镜像名称', 'error');
       return;
     }
 
-    clearError();
     pulling.value = true;
     pullProgressModal.value = { open: true, payload: { image } };
     closePullModal();
@@ -159,7 +136,6 @@ export function useImagesTab() {
   async function openDetail(item) {
     const imageRef = item?.id;
     try {
-      clearError();
       detailModal.value = { open: true, title: '受管镜像详情', data: null, loading: true };
       const data = await loadImageDetail(imageRef);
       detailModal.value.data = data;
@@ -167,7 +143,6 @@ export function useImagesTab() {
       flash('image', imageRef);
     } catch (error) {
       closeDetailModal();
-      setError(`image:${imageRef}`, error.message || '加载受管镜像详情失败');
       uiStore.showMessage(error.message || '加载受管镜像详情失败', 'error');
     }
   }
@@ -183,13 +158,11 @@ export function useImagesTab() {
         : `确定要删除受管镜像 ${imageTitle(item)} 吗？该操作不可撤销。`,
       async () => {
         try {
-          clearError();
           actionPending.value = true;
           const result = await deleteManagedImage(ref, forceDelete);
           await refresh();
           uiStore.showMessage(result?.msg || (forceDelete ? '受管镜像强制删除成功' : '受管镜像删除成功'), 'success');
         } catch (error) {
-          setError(`image:${ref}`, error.message || '受管镜像删除失败');
           uiStore.showMessage(error.message || '受管镜像删除失败', 'error');
         } finally {
           actionPending.value = false;
@@ -205,13 +178,11 @@ export function useImagesTab() {
       '确定要清理所有受管悬空镜像吗？这只会删除 MoeGate 管过且未被标签引用的镜像层。',
       async () => {
         try {
-          clearError();
           actionPending.value = true;
           const result = await pruneManagedImages();
           await refresh();
           uiStore.showMessage(result?.msg || '受管悬空镜像清理成功', 'success');
         } catch (error) {
-          setError('prune', error.message || '清理受管悬空镜像失败');
           uiStore.showMessage(error.message || '清理受管悬空镜像失败', 'error');
         } finally {
           actionPending.value = false;
@@ -230,7 +201,6 @@ export function useImagesTab() {
     refreshing,
     actionPending,
     pulling,
-    imageSourceSettingsOpening,
     detailModal,
     pullModal,
     pullProgressModal,
@@ -241,8 +211,6 @@ export function useImagesTab() {
     onConfirm,
     onCancelConfirm,
     isFlashing,
-    errorText,
-    matchesKey,
     images,
     imagesState,
     formatImageId,
@@ -251,7 +219,6 @@ export function useImagesTab() {
     openPullModal,
     closePullModal,
     closeDetailModal,
-    openImageSourceSettings,
     refresh,
     submitPull,
     onPullSuccess,

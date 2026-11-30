@@ -5,7 +5,6 @@ from typing import Any, Dict, Optional, Set
 
 from core.exceptions import ValidationError
 
-
 _COMPOSE_VAR_PATTERN = re.compile(r"\$\{([^}]+)\}")
 
 

@@ -3,7 +3,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import docker
 
-from config import AppConfig, config as default_config
+from config import AppConfig
+from config import config as default_config
 from core.exceptions import ContainerServiceError, DockerConnectionError, ValidationError
 from infra.docker import ensure_client
 from utils.docker_image import (
@@ -13,6 +14,7 @@ from utils.docker_image import (
     resolve_image_reference,
     split_image_reference,
 )
+from utils.docker_registry_store import find_auth_config_for_image
 from utils.image_registry import (
     list_managed_image_records,
     register_managed_image,
@@ -250,9 +252,11 @@ def pull_image(image: str, app_config: AppConfig = None) -> Dict[str, Any]:
 
     resolved_image = resolve_image_reference(requested_image, getattr(app_config, "IMAGE_SOURCE", None))
     client = _ensure_client()
+    auth_config = find_auth_config_for_image(resolved_image)
 
     try:
-        image_obj = client.images.pull(resolved_image)
+        pull_kwargs = {"auth_config": auth_config} if auth_config else {}
+        image_obj = client.images.pull(resolved_image, **pull_kwargs)
         if isinstance(image_obj, list):
             image_obj = image_obj[-1] if image_obj else client.images.get(resolved_image)
         record = register_managed_image(
@@ -293,10 +297,12 @@ def pull_image_streaming(image: str, app_config: AppConfig = None):
         raise ValidationError("镜像名称不能为空")
 
     client = _ensure_client()
+    auth_config = find_auth_config_for_image(resolved_image)
+    pull_kwargs = {"auth_config": auth_config} if auth_config else {}
 
     yield f"正在解析镜像: {resolved_image}"
     try:
-        for chunk in client.api.pull(repository=repository, tag=tag, stream=True, decode=True):
+        for chunk in client.api.pull(repository=repository, tag=tag, stream=True, decode=True, **pull_kwargs):
             if not isinstance(chunk, dict):
                 continue
 
@@ -311,7 +317,7 @@ def pull_image_streaming(image: str, app_config: AppConfig = None):
         try:
             image_obj = client.images.get(resolved_image)
         except docker.errors.ImageNotFound:
-            image_obj = client.images.pull(resolved_image)
+            image_obj = client.images.pull(resolved_image, **pull_kwargs)
             if isinstance(image_obj, list):
                 image_obj = image_obj[-1] if image_obj else client.images.get(resolved_image)
 

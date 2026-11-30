@@ -8,6 +8,7 @@ from core.events import get_event_bus
 from services import runtime_store
 from services.frp.event_handler import handle_container_created
 from services.frp.redact import is_password_placeholder, mask_frp_settings_payload
+
 # FRP 管理地址会带上管理员账号密码去访问，必须是纯主机名/IP，
 # 不接受 URL、路径、端口号或带凭据的写法，避免被改成任意地址后泄露口令。
 _HOST_PATTERN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$")

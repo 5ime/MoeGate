@@ -49,6 +49,12 @@ export async function loadContainerDetail(containerId) {
   return payload;
 }
 
+export async function loadContainerStats(containerId) {
+  // 一次性采样约 1 秒，只在详情弹窗按需取；超时时间放宽到 8 秒
+  const result = await apiRequest(`/containers/${encodeURIComponent(containerId)}/stats`, { timeoutMs: 8000 });
+  return result?.data || null;
+}
+
 export async function restartContainer(containerId) {
   return apiRequest(`/containers/${encodeURIComponent(containerId)}`, {
     method: 'PATCH',
@@ -56,8 +62,9 @@ export async function restartContainer(containerId) {
   });
 }
 
-export async function deleteContainer(containerId) {
-  return apiRequest(`/containers/${encodeURIComponent(containerId)}`, {
+export async function deleteContainer(containerId, { deleteImage = false } = {}) {
+  const query = deleteImage ? '?delete_image=true' : '';
+  return apiRequest(`/containers/${encodeURIComponent(containerId)}${query}`, {
     method: 'DELETE',
     timeoutMs: 60000,
   });
@@ -122,8 +129,9 @@ export async function restartComposeProject(projectId) {
   });
 }
 
-export async function deleteComposeProject(projectId) {
-  return apiRequest(`/containers/project/${encodeURIComponent(projectId)}`, {
+export async function deleteComposeProject(projectId, { deleteImage = false } = {}) {
+  const query = deleteImage ? '?delete_image=true' : '';
+  return apiRequest(`/containers/project/${encodeURIComponent(projectId)}${query}`, {
     method: 'DELETE',
     timeoutMs: 120000,
   });

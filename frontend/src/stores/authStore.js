@@ -1,8 +1,11 @@
 import { ref } from 'vue';
 import { defineStore } from 'pinia';
 import {
+  changeApiKeyPassword,
   checkSession,
+  exchangeLoginTicket,
   loginWithCookie,
+  logoutAllSessions,
   logoutSession,
 } from '../api/client';
 import { useContainersStore } from './containersStore';
@@ -14,9 +17,11 @@ import { useUiStore } from './uiStore';
 
 export const useAuthStore = defineStore('auth', () => {
   const sessionAuthenticated = ref(false);
+  const sessionInfo = ref(null);
 
   function reset() {
     sessionAuthenticated.value = false;
+    sessionInfo.value = null;
   }
 
   function isLoggedIn() {
@@ -26,12 +31,20 @@ export const useAuthStore = defineStore('auth', () => {
   async function restoreSession() {
     try {
       const session = await checkSession();
+      sessionInfo.value = session?.data || null;
       sessionAuthenticated.value = !!session?.data?.authenticated;
       return sessionAuthenticated.value;
     } catch {
-      sessionAuthenticated.value = false;
+      reset();
       return false;
     }
+  }
+
+  async function loadSessionInfo() {
+    const session = await checkSession();
+    sessionInfo.value = session?.data || null;
+    sessionAuthenticated.value = !!sessionInfo.value?.authenticated;
+    return sessionInfo.value;
   }
 
   async function login(apiKey) {
@@ -44,7 +57,15 @@ export const useAuthStore = defineStore('auth', () => {
     sessionAuthenticated.value = true;
   }
 
-  /** 登出时清空各域缓存数据（保留 settings 与 activeTab）。 */
+  async function loginWithTicket(ticket) {
+    const trimmed = String(ticket || '').trim();
+    if (!trimmed) {
+      throw new Error('缺少登录票');
+    }
+    await exchangeLoginTicket(trimmed);
+    sessionAuthenticated.value = true;
+  }
+
   function resetSessionData() {
     reset();
     useContainersStore().reset();
@@ -56,21 +77,45 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function logout() {
+    // 先清本地会话，避免登出接口被认证封禁/网络异常时登录页出不来
+    resetSessionData();
+    useUiStore().closeDetailPanel();
     try {
       await logoutSession();
     } catch {
       // ignore network errors during logout
     }
+  }
+
+  async function logoutAll() {
+    const result = await logoutAllSessions();
+    resetSessionData();
+    useUiStore().closeDetailPanel();
+    return result;
+  }
+
+  async function changePassword(currentApiKey, newApiKey) {
+    const current = String(currentApiKey || '').trim();
+    const next = String(newApiKey || '').trim();
+    if (!current) throw new Error('请输入当前 API Key');
+    if (!next) throw new Error('请输入新 API Key');
+    if (next.length < 16) throw new Error('新 API Key 长度至少 16 字符');
+    await changeApiKeyPassword({ currentApiKey: current, newApiKey: next });
     resetSessionData();
     useUiStore().closeDetailPanel();
   }
 
   return {
     sessionAuthenticated,
+    sessionInfo,
     reset,
     isLoggedIn,
     restoreSession,
+    loadSessionInfo,
     login,
+    loginWithTicket,
     logout,
+    logoutAll,
+    changePassword,
   };
 });

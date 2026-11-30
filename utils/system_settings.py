@@ -1,8 +1,11 @@
 """系统设置相关辅助函数。"""
 
-from typing import Dict, Optional, Tuple
+import ipaddress
+import re
+from typing import Dict, List, Optional, Tuple
 
 from config import config
+from config.settings import parse_ip_networks
 from services import runtime_store
 from utils.runtime_config import (
     validate_runtime_compose_subnet,
@@ -48,6 +51,85 @@ def build_container_defaults_data() -> Dict[str, object]:
         "cpu_limit": None if config.CONTAINER_CPU_LIMIT is None else float(config.CONTAINER_CPU_LIMIT),
         "cpu_shares": int(config.CONTAINER_CPU_SHARES or 1024),
     }
+
+
+# 与 config.__post_init__ 的启动校验保持一致：运行态改坏了一样会让后续创建失败，
+# 所以先在接口层挡住，避免把非法值写进 runtime_settings.json 拖垮下次启动。
+_MEMORY_LIMIT_RE = re.compile(r"^\d+(?:\.\d+)?\s*[bkmg]b?$", re.IGNORECASE)
+_MAX_TIME_LIMIT = 86400 * 7
+_CONTAINER_DEFAULT_FIELDS = {
+    "max_time": "MAX_TIME",
+    "min_port": "MIN_PORT",
+    "max_port": "MAX_PORT",
+    "memory_limit": "CONTAINER_MEMORY_LIMIT",
+    "cpu_limit": "CONTAINER_CPU_LIMIT",
+    "cpu_shares": "CONTAINER_CPU_SHARES",
+}
+
+
+def parse_container_defaults_update(
+    body: Dict[str, object],
+) -> Tuple[Optional[str], Optional[Dict[str, object]]]:
+    values: Dict[str, object] = {}
+
+    for key in ("max_time", "min_port", "max_port", "cpu_shares"):
+        if key not in body:
+            continue
+        raw = body[key]
+        if isinstance(raw, bool) or not isinstance(raw, (int, str)):
+            return f"字段 {key} 必须为整数", None
+        try:
+            values[key] = int(raw)
+        except (TypeError, ValueError):
+            return f"字段 {key} 必须为整数", None
+
+    if "memory_limit" in body:
+        raw = body["memory_limit"]
+        text = raw.strip() if isinstance(raw, str) else ""
+        if not _MEMORY_LIMIT_RE.match(text):
+            return "字段 memory_limit 格式非法，示例: 512m / 2g / 1048576", None
+        values["memory_limit"] = text
+
+    if "cpu_limit" in body:
+        raw = body["cpu_limit"]
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
+            values["cpu_limit"] = None
+        else:
+            try:
+                cpu_limit = float(raw)
+            except (TypeError, ValueError):
+                return "字段 cpu_limit 必须为数字，留空表示不限制", None
+            if cpu_limit <= 0:
+                return "字段 cpu_limit 必须大于 0", None
+            values["cpu_limit"] = cpu_limit
+
+    if not values:
+        return "没有可更新的字段", None
+
+    max_time = int(values.get("max_time", config.MAX_TIME or 3600))
+    if max_time <= 0 or max_time > _MAX_TIME_LIMIT:
+        return f"字段 max_time 必须在 1 到 {_MAX_TIME_LIMIT} 秒之间", None
+
+    min_port = int(values.get("min_port", config.MIN_PORT))
+    max_port = int(values.get("max_port", config.MAX_PORT))
+    if min_port < 1024:
+        return "字段 min_port 不能小于 1024（系统保留端口）", None
+    if max_port > 65535:
+        return "字段 max_port 不能超过 65535", None
+    if min_port >= max_port:
+        return "字段 min_port 必须小于 max_port", None
+
+    cpu_shares = values.get("cpu_shares", config.CONTAINER_CPU_SHARES)
+    if cpu_shares is not None and int(cpu_shares) < 0:
+        return "字段 cpu_shares 不能为负数", None
+
+    return None, values
+
+
+def apply_container_defaults_update(values: Dict[str, object]) -> None:
+    for key, field_name in _CONTAINER_DEFAULT_FIELDS.items():
+        if key in values:
+            runtime_store.set(field_name, values[key])
 
 
 def build_networking_settings_data(
@@ -160,3 +242,49 @@ def parse_networking_settings_update(body: Dict[str, object]) -> Tuple[Optional[
 def apply_networking_settings_update(values: Dict[str, object]) -> None:
     runtime_store.set("COMPOSE_MANAGED_SUBNET_POOL", str(values["compose_managed_subnet_pool"]))
     runtime_store.set("COMPOSE_MANAGED_SUBNET_PREFIX", int(values["compose_managed_subnet_prefix"]))
+
+
+def parse_access_control_update(
+    body: Dict[str, object],
+    *,
+    current_client_ip: str,
+) -> Tuple[Optional[str], Optional[Dict[str, object]]]:
+    raw = body.get("allowed_ips")
+    if raw is None:
+        return "字段 allowed_ips 必填（字符串数组；空数组表示不限制）", None
+    if isinstance(raw, str):
+        raw = [item.strip() for item in raw.replace("\n", ",").split(",") if item.strip()]
+    if not isinstance(raw, list) or any(not isinstance(item, str) for item in raw):
+        return "字段 allowed_ips 必须为字符串数组", None
+
+    entries = [item.strip() for item in raw if item.strip()]
+    try:
+        networks = parse_ip_networks(entries, "API_ALLOWED_IPS")
+    except ValueError as exc:
+        return str(exc), None
+
+    if networks:
+        try:
+            addr = ipaddress.ip_address(str(current_client_ip or "").strip())
+        except ValueError:
+            return "无法识别当前调用方 IP，拒绝更新白名单以免锁死", None
+        if not any(addr in network for network in networks):
+            return (
+                f"新白名单必须包含当前调用方 IP（{current_client_ip}），否则会立即失去管理权限",
+                None,
+            )
+
+    return None, {"allowed_ips": entries}
+
+
+def apply_access_control_update(values: Dict[str, object]) -> None:
+    runtime_store.set("API_ALLOWED_IPS", list(values["allowed_ips"]))
+
+
+def build_access_control_settings_data(*, allowed_ips: Optional[List[str]] = None) -> Dict[str, object]:
+    ips = (
+        list(allowed_ips)
+        if allowed_ips is not None
+        else [str(item).strip() for item in (config.API_ALLOWED_IPS or []) if str(item).strip()]
+    )
+    return {"allowed_ips": ips, "enabled": bool(ips)}

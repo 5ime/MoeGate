@@ -1,12 +1,14 @@
 """镜像管理路由。"""
 import logging
-from flask import Blueprint, g, request, Response
 
-from core.route_helpers import handle_service_call
-from core.sse_helpers import iter_sse_events
-from middleware import log_request, rate_limit, require_api_key, validate_json
-from services.image import delete_image, get_image_detail, list_images, pull_image, pull_image_streaming, prune_images
+from flask import Blueprint, Response, g, request
+
 from config import config
+from core.responses import error
+from core.route_helpers import handle_service_call
+from core.sse_helpers import guarded_stream, iter_sse_events, try_acquire_stream_slot
+from middleware import log_request, rate_limit, require_api_key, validate_json
+from services.image import delete_image, get_image_detail, list_images, prune_images, pull_image, pull_image_streaming
 
 bp = Blueprint("images", __name__, url_prefix="/api/v1")
 logger = logging.getLogger(__name__)
@@ -51,14 +53,21 @@ def pull_image_stream_route():
     max_events = int(getattr(config, "SSE_MAX_LOG_EVENTS", 2000) or 2000)
     max_line_len = int(getattr(config, "SSE_MAX_LOG_LINE_LENGTH", 2000) or 2000)
 
+    if not try_acquire_stream_slot():
+        response = error("并发流式连接过多，请稍后重试", 429)
+        response.headers["Retry-After"] = "10"
+        return response
+
     def generate():
-        yield from iter_sse_events(
-            pull_image_streaming(payload.get("image"), app_config=config),
-            max_events=max_events,
-            max_line_len=max_line_len,
-            internal_error_msg=_SSE_INTERNAL_ERROR_MSG,
-            logger=logger,
-            result_types=(dict,),
+        yield from guarded_stream(
+            iter_sse_events(
+                pull_image_streaming(payload.get("image"), app_config=config),
+                max_events=max_events,
+                max_line_len=max_line_len,
+                internal_error_msg=_SSE_INTERNAL_ERROR_MSG,
+                logger=logger,
+                result_types=(dict,),
+            )
         )
 
     return Response(generate(), mimetype="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

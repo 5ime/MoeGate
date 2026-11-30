@@ -7,7 +7,6 @@ const props = defineProps({
   canEdit: { type: Boolean, default: true },
   canDelete: { type: Boolean, default: true },
   deleting: { type: Boolean, default: false },
-  inlineError: { type: String, default: '' },
 });
 
 const emit = defineEmits(['edit', 'delete']);
@@ -49,7 +48,7 @@ function onDelete() {
 
 <template>
   <SectionCard
-    class="p-5 shadow-sm transition"
+    class="p-5 shadow-sm"
     :class="flashing ? 'entity-flash' : ''"
   >
     <div class="mb-4 flex items-start justify-between border-b border-slate-100 pb-3">
@@ -93,7 +92,6 @@ function onDelete() {
           @click="onDelete"
         >{{ deleting ? '删除中...' : '删除' }}</button>
       </div>
-      <p v-if="inlineError" class="mt-2 text-xs leading-5 text-rose-600">{{ inlineError }}</p>
     </div>
   </SectionCard>
 </template>

@@ -3,15 +3,19 @@ import os
 import re
 import time
 import uuid
-from flask import Flask, send_from_directory, g, request
+
+from flask import Flask, g, request
 from flask_cors import CORS
+from werkzeug.exceptions import HTTPException
 from werkzeug.utils import safe_join
+
 from config import config
-from core.responses import error
 from core.exceptions import ContainerServiceError
 from core.logging import configure_logging
+from core.responses import error
 from routes import api_bp
 from utils.static_assets import verify_static_build_info
+from utils.static_cache import send_static
 
 logger = logging.getLogger(__name__)
 access_logger = logging.getLogger("moegate.access")
@@ -47,12 +51,16 @@ def create_app():
     if getattr(config, "ENABLE_WEBUI", True):
         static_dir = resolve_web_static_dir()
         verify_static_build_info(static_dir)
-    app = Flask(__name__, static_folder=static_dir, static_url_path='/static' if static_dir else None)
+    # 静态资源统一走 _register_static_routes + utils.static_cache：
+    # Flask 内建 static 路由会抢在 catch-all 之前返回，且不带我们的预压缩/缓存策略。
+    app = Flask(__name__, static_folder=None)
 
     _configure_cors(app)
     configure_logging()
     from services import runtime_store
-    runtime_store.reset_session()
+    restored = runtime_store.restore_persisted()
+    if restored:
+        logger.info("已恢复 %d 项运行态配置", len(restored))
     _register_request_id_hook(app)
     _register_health_route(app)
     _register_metrics_route(app)
@@ -68,13 +76,70 @@ def create_app():
 
     if should_start_background_workers():
         from utils.container_manager import get_container_manager
+        from utils.notify import start_disk_watch
         manager = get_container_manager()
         manager.reconcile_managed_containers()
         manager.start_reconcile_worker()
+        start_disk_watch()
     else:
         logger.debug("跳过后台 worker 启动（Werkzeug reloader 父进程）")
 
+    _warn_on_multi_worker()
     return app
+
+
+def _parse_worker_args(argv):
+    """从 argv 里取 `-w N` / `--workers N` / `--workers=N`。"""
+    workers = 0
+    for index, item in enumerate(argv):
+        text = str(item or "").strip()
+        match = re.fullmatch(r"--workers=(\d+)", text)
+        if match:
+            workers = max(workers, int(match.group(1)))
+            continue
+        if text in ("-w", "--workers") and index + 1 < len(argv):
+            following = str(argv[index + 1] or "").strip()
+            if following.isdigit():
+                workers = max(workers, int(following))
+    return workers
+
+
+def _detect_worker_count() -> int:
+    candidates = [
+        os.environ.get("WEB_CONCURRENCY"),
+        os.environ.get("GUNICORN_CMD_ARGS"),
+    ]
+    workers = 1
+    for value in candidates:
+        if not value:
+            continue
+        text = str(value).strip()
+        if text.isdigit():
+            workers = max(workers, int(text))
+            continue
+        match = re.search(r"(?:--workers|-w)[ =](\d+)", text)
+        if match:
+            workers = max(workers, int(match.group(1)))
+    if os.name == "posix" and workers <= 1:
+        # gunicorn 的 worker 进程读不到 master 的启动参数，只能看父进程 cmdline。
+        try:
+            with open(f"/proc/{os.getppid()}/cmdline", "rb") as handle:
+                argv = handle.read().decode("utf-8", "ignore").split("\x00")
+            workers = max(workers, _parse_worker_args(argv))
+        except OSError:
+            pass
+    return workers
+
+
+def _warn_on_multi_worker():
+    """限流、登录票、端口预留、会话吊销都是进程内状态，多 worker 会失效。"""
+    workers = _detect_worker_count()
+    if workers > 1:
+        logger.warning(
+            "检测到 %s 个 worker：MoeGate 的限流计数、一次性登录票、端口预留与会话吊销"
+            "都是进程内状态，只能单 worker 运行，否则会出现登录票随机失效、并发创建撞端口。",
+            workers,
+        )
 
 
 
@@ -240,7 +305,7 @@ def _configure_cors(app):
 def _register_static_routes(app, static_dir):
     @app.route('/')
     def index():
-        return send_from_directory(static_dir, 'index.html')
+        return send_static(static_dir, 'index.html')
 
     @app.route('/<path:path>')
     def serve_static(path):
@@ -254,30 +319,32 @@ def _register_static_routes(app, static_dir):
             ext = os.path.splitext(relative_path)[1].lower()
             if not ext or ext not in _ALLOWED_STATIC_EXT:
                 return error("静态资源不存在", 404)
-            return send_from_directory(static_dir, relative_path)
-        return send_from_directory(static_dir, 'index.html')
+            return send_static(static_dir, relative_path)
+        return send_static(static_dir, 'index.html')
 
 
 def _register_error_handlers(app):
-    @app.errorhandler(400)
-    def bad_request(e):
-        return error("请求参数错误", 400)
+    # 统一的 HTTP 错误文案：未单独注册的状态码（如 401/403）也必须返回 JSON，
+    # 否则会落到通用 Exception 分支被误报成 500。
+    http_messages = {
+        400: "请求参数错误",
+        401: "未授权",
+        403: "禁止访问",
+        404: "接口不存在",
+        405: "请求方法不允许",
+        408: "请求超时",
+        413: "请求体过大",
+        415: "不支持的媒体类型",
+        429: "请求过于频繁，请稍后再试",
+    }
 
-    @app.errorhandler(404)
-    def not_found(e):
-        return error("接口不存在", 404)
-
-    @app.errorhandler(405)
-    def method_not_allowed(e):
-        return error("请求方法不允许", 405)
-
-    @app.errorhandler(413)
-    def payload_too_large(e):
-        return error("请求体过大", 413)
-
-    @app.errorhandler(429)
-    def too_many_requests(e):
-        return error("请求过于频繁，请稍后再试", 429)
+    @app.errorhandler(HTTPException)
+    def handle_http_exception(exc):
+        # API 与指标端点统一返回 JSON；页面/静态资源保留框架默认行为
+        if not (request.path.startswith("/api/") or request.path == "/metrics"):
+            return exc
+        message = http_messages.get(exc.code) or exc.description or "请求失败"
+        return error(message, exc.code)
 
     @app.errorhandler(500)
     def internal_error(e):
@@ -316,7 +383,7 @@ def _register_event_handlers():
 app = create_app()
 
 if __name__ == "__main__":
-    from core.shutdown import setup_signal_handlers, graceful_shutdown
+    from core.shutdown import graceful_shutdown, setup_signal_handlers
 
     setup_signal_handlers()
     logger.info("启动服务器 - Host: %s, Port: %s, Debug: %s", config.HOST, config.PORT, config.DEBUG)

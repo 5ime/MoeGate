@@ -11,7 +11,6 @@ const {
   refreshing,
   actionPending,
   pulling,
-  imageSourceSettingsOpening,
   detailModal,
   pullModal,
   pullProgressModal,
@@ -22,8 +21,6 @@ const {
   onConfirm,
   onCancelConfirm,
   isFlashing,
-  errorText,
-  matchesKey,
   images,
   imagesState,
   formatImageId,
@@ -32,7 +29,6 @@ const {
   openPullModal,
   closePullModal,
   closeDetailModal,
-  openImageSourceSettings,
   refresh,
   submitPull,
   onPullSuccess,
@@ -53,11 +49,6 @@ const {
           <h2 class="mt-1 text-[24px] font-semibold leading-tight tracking-tight text-slate-900">受管镜像</h2>
         </div>
         <div class="flex flex-wrap items-center gap-2.5">
-          <button
-            class="inline-flex h-8 items-center justify-center gap-1.5 rounded-[10px] border border-slate-200 bg-white px-3 text-xs font-medium text-slate-900 transition hover:border-[#d2d5dc] hover:bg-[#fbfbfc] active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-55"
-            :disabled="imageSourceSettingsOpening || actionPending || pulling"
-            @click="openImageSourceSettings"
-          >偏好设置</button>
           <button
             class="inline-flex h-8 items-center justify-center gap-1.5 rounded-[10px] border border-slate-200 bg-white px-3 text-xs font-medium text-slate-900 transition hover:border-[#d2d5dc] hover:bg-[#fbfbfc] active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-55"
             :disabled="refreshing || actionPending || pulling"
@@ -103,7 +94,7 @@ const {
       <article
         v-for="item in images"
         :key="item.id || item.primary_tag"
-        class="mb-5 break-inside-avoid rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition"
+        class="mb-5 break-inside-avoid rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
         :class="isFlashing('image', item.id || item.primary_tag) ? 'border-slate-400 bg-slate-50/80 shadow-[0_12px_24px_-18px_rgba(15,23,42,0.45)]' : ''"
       >
         <div class="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
@@ -145,29 +136,24 @@ const {
           <span v-if="item.tags.length > 4" class="inline-flex items-center rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] text-slate-500">+{{ item.tags.length - 4 }}</span>
         </div>
 
-        <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-          <div class="text-xs text-rose-600" v-if="matchesKey(`image:${item.id || item.primary_tag}`)">{{ errorText }}</div>
-          <div class="text-xs text-rose-600" v-else-if="matchesKey('prune')">{{ errorText }}</div>
-          <div class="ml-auto flex flex-wrap items-center gap-2">
-            <button
-              class="inline-flex h-8 items-center justify-center gap-1.5 rounded-[10px] border border-slate-900 bg-slate-900 px-3 text-xs font-medium text-white transition hover:border-slate-700 hover:bg-slate-700 active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-55"
-              :disabled="actionPending || pulling"
-              @click="openDetail(item)"
-            >详情</button>
-            <button
-              class="inline-flex h-8 items-center justify-center gap-1.5 rounded-[10px] border border-slate-200 bg-white px-3 text-xs font-medium text-slate-900 transition hover:border-[#d2d5dc] hover:bg-[#fbfbfc] active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-55"
-              :disabled="actionPending || pulling"
-              @click="openPullModal(item.tags?.[0] || '')"
-            >重新拉取</button>
-            <button
-              class="inline-flex h-8 items-center justify-center gap-1.5 rounded-[10px] border border-[#922f2f] bg-[#922f2f] px-3 text-xs font-medium text-white transition hover:border-[#7b2929] hover:bg-[#7b2929] active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-55"
-              :disabled="actionPending || Number(item.containers_using || 0) > 0"
-              :title="Number(item.containers_using || 0) > 0 ? '镜像仍被容器引用，无法直接删除' : ''"
-              @click="confirmDelete(item)"
-            >删除</button>
-          </div>
+        <div class="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-4">
+          <button
+            class="inline-flex h-8 items-center justify-center gap-1.5 rounded-[10px] border border-slate-900 bg-slate-900 px-3 text-xs font-medium text-white transition hover:border-slate-700 hover:bg-slate-700 active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-55"
+            :disabled="actionPending || pulling"
+            @click="openDetail(item)"
+          >详情</button>
+          <button
+            class="inline-flex h-8 items-center justify-center gap-1.5 rounded-[10px] border border-slate-200 bg-white px-3 text-xs font-medium text-slate-900 transition hover:border-[#d2d5dc] hover:bg-[#fbfbfc] active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-55"
+            :disabled="actionPending || pulling"
+            @click="openPullModal(item.tags?.[0] || '')"
+          >重新拉取</button>
+          <button
+            class="inline-flex h-8 items-center justify-center gap-1.5 rounded-[10px] border border-[#922f2f] bg-[#922f2f] px-3 text-xs font-medium text-white transition hover:border-[#7b2929] hover:bg-[#7b2929] active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-55"
+            :disabled="actionPending || Number(item.containers_using || 0) > 0"
+            :title="Number(item.containers_using || 0) > 0 ? '镜像仍被容器引用，无法直接删除' : ''"
+            @click="confirmDelete(item)"
+          >删除</button>
         </div>
-        <p v-if="matchesKey(`image:${item.id || item.primary_tag}`) || matchesKey('prune')" class="mt-3 text-xs leading-5 text-rose-600">{{ errorText }}</p>
       </article>
     </div>
 
@@ -196,7 +182,6 @@ const {
           @keydown.enter.prevent="submitPull"
         >
         <p class="text-xs leading-5 text-slate-500">手动拉取会登记为受管镜像；容器创建时的自动拉取和构建镜像也会自动纳入受管范围。</p>
-        <p v-if="matchesKey('pull')" class="text-xs text-rose-600">{{ errorText }}</p>
       </div>
       <template #footer>
         <button class="inline-flex h-9 items-center justify-center gap-1.5 rounded-[10px] border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-900 transition hover:border-[#d2d5dc] hover:bg-[#fbfbfc] disabled:cursor-not-allowed disabled:opacity-55" :disabled="pulling" @click="closePullModal">取消</button>

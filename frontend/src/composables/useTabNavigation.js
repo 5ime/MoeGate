@@ -18,6 +18,9 @@ export function useTabNavigation({
 
   const tabNavEl = ref(null);
   const tabEls = ref({});
+  const tabDirection = ref(1);
+  // 首次定位指示条时关掉过渡，避免刷新后从第一个 tab 滑过来
+  const tabIndicatorAnimated = ref(false);
   const tabIndicatorStyle = ref({
     opacity: 0,
     left: '0px',
@@ -26,6 +29,14 @@ export function useTabNavigation({
   });
 
   const activeTabMeta = computed(() => tabs.find((tab) => tab.key === activeTab.value) || tabs[0]);
+  const tabTransitionName = computed(() => (
+    tabDirection.value >= 0 ? 'tab-page-forward' : 'tab-page-back'
+  ));
+
+  function tabIndexOf(tabKey) {
+    const index = tabs.findIndex((tab) => tab.key === tabKey);
+    return index >= 0 ? index : 0;
+  }
 
   function normalizeTabKey(tabKey) {
     return validTabKeys.has(tabKey) ? tabKey : DEFAULT_TAB_KEY;
@@ -79,8 +90,17 @@ export function useTabNavigation({
 
   async function activateTab(tabKey, { syncHash = true } = {}) {
     const nextTabKey = normalizeTabKey(tabKey);
+    const prevIndex = tabIndexOf(activeTab.value);
+    const nextIndex = tabIndexOf(nextTabKey);
+    if (nextTabKey !== activeTab.value) {
+      tabDirection.value = nextIndex >= prevIndex ? 1 : -1;
+    }
     uiStore.setActiveTab(nextTabKey);
     if (syncHash) updateHashForTab(nextTabKey);
+    updateTabIndicator({ scrollIntoView: true });
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
     await runTabLoader(nextTabKey);
   }
 
@@ -93,7 +113,7 @@ export function useTabNavigation({
     if (el) tabEls.value[key] = el;
   }
 
-  function updateTabIndicator() {
+  function updateTabIndicator({ scrollIntoView = false, animate = tabIndicatorAnimated.value } = {}) {
     nextTick(() => {
       const nav = tabNavEl.value;
       const el = tabEls.value?.[activeTab.value];
@@ -103,12 +123,33 @@ export function useTabNavigation({
       const height = el.offsetHeight;
       if (!Number.isFinite(width) || width <= 0) return;
 
+      if (!animate) {
+        tabIndicatorAnimated.value = false;
+      }
+
       tabIndicatorStyle.value = {
         opacity: 1,
         left: `${el.offsetLeft}px`,
         width: `${width}px`,
         height: `${height}px`,
       };
+
+      if (!animate) {
+        // 等布局样式落地后再开过渡，后续用户切 tab 才有滑动效果
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            tabIndicatorAnimated.value = true;
+          });
+        });
+      }
+
+      if (scrollIntoView && typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({
+          behavior: animate ? 'smooth' : 'auto',
+          inline: 'nearest',
+          block: 'nearest',
+        });
+      }
     });
   }
 
@@ -131,11 +172,19 @@ export function useTabNavigation({
     });
   }
 
+  // 在首次渲染前同步 hash，避免默认 containers → 目标 tab 触发页面过渡顿挫
+  if (typeof window !== 'undefined') {
+    initTabFromHash();
+  }
+
   return {
     activeTab: activeTabMeta,
     activeTabKey: activeTab,
     tabNavEl,
     tabEls,
+    tabDirection,
+    tabTransitionName,
+    tabIndicatorAnimated,
     tabIndicatorStyle,
     normalizeTabKey,
     getTabFromHash,

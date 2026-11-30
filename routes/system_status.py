@@ -1,6 +1,7 @@
 """系统状态与告警相关路由。"""
 
 import logging
+import os
 import platform
 import time
 
@@ -10,9 +11,26 @@ from config import config
 from core.responses import error, success
 from middleware import rate_limit, require_api_key
 from utils.alerts import collect_runtime_snapshot, send_alert_message
+from utils.static_assets import load_static_build_info
 
 bp = Blueprint("system_status", __name__, url_prefix="/api/v1")
 logger = logging.getLogger(__name__)
+
+_PROCESS_STARTED_AT = time.time()
+_STATIC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
+
+
+def _webui_build_info():
+    """前端构建信息（版本/构建时间），用于 WebUI 页脚与排查版本错配。"""
+    if not getattr(config, "ENABLE_WEBUI", False):
+        return None
+    info = load_static_build_info(_STATIC_DIR)
+    if not info:
+        return None
+    return {
+        "version": str(info.get("version") or "").strip() or None,
+        "built_at": str(info.get("built_at") or "").strip() or None,
+    }
 
 
 @bp.route("/metrics", methods=["GET"])
@@ -39,8 +57,9 @@ def get_status():
         docker_ver = str(docker_s.get("docker_version") or "").strip()
         if not docker_ver or docker_ver.lower() == "unavailable":
             docker_ver = "不可用"
-        running = int(docker_s.get("containers_running", 0) or 0)
-        total = int(docker_s.get("containers_total", 0) or 0)
+        # WebUI「受管容器」卡片：只统计 moegate.managed=true，不用 Docker 全局 Containers*
+        running = int(docker_s.get("managed_running", 0) or 0)
+        total = int(docker_s.get("managed_total", 0) or 0)
         standalone_count = int(docker_s.get("standalone_managed", 0) or 0)
         compose_count = int(docker_s.get("compose_managed", 0) or 0)
 
@@ -73,6 +92,8 @@ def get_status():
             "standalone_containers": standalone_count,
             "compose_containers": compose_count,
             "app_version": app_version,
+            "uptime_seconds": max(0, int(time.time() - _PROCESS_STARTED_AT)),
+            "webui_build": _webui_build_info(),
         }
 
         return success(data, "获取服务器状态成功")

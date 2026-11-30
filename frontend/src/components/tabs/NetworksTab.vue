@@ -11,7 +11,6 @@ const {
   saving,
   actionPending,
   detailLoading,
-  networkingSettingsOpening,
   search,
   usageFilter,
   formModal,
@@ -22,8 +21,6 @@ const {
   onConfirm,
   onCancelConfirm,
   isFlashing,
-  errorText,
-  matchesKey,
   networks,
   networksState,
   validateLabelFormat,
@@ -32,7 +29,6 @@ const {
   closeFormModal,
   closeDetailModal,
   refresh,
-  openNetworkingSettings,
   submitForm,
   openDetail,
   confirmDelete,
@@ -52,11 +48,6 @@ const {
           <h2 class="mt-1 text-[24px] font-semibold leading-tight tracking-tight text-slate-900">受管网络</h2>
         </div>
         <div class="flex flex-wrap items-center gap-2.5">
-          <button
-            class="inline-flex h-8 items-center justify-center gap-1.5 rounded-[10px] border border-slate-200 bg-white px-3 text-xs font-medium text-slate-900 transition hover:border-[#d2d5dc] hover:bg-[#fbfbfc] active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-55"
-            :disabled="networkingSettingsOpening || refreshing || saving || actionPending"
-            @click="openNetworkingSettings"
-          >偏好设置</button>
           <button
             class="inline-flex h-8 items-center justify-center gap-1.5 rounded-[10px] border border-slate-200 bg-white px-3 text-xs font-medium text-slate-900 transition hover:border-[#d2d5dc] hover:bg-[#fbfbfc] active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-55"
             :disabled="refreshing || saving || actionPending"
@@ -92,7 +83,7 @@ const {
       <article
         v-for="item in networks"
         :key="item.id || item.name"
-        class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition"
+        class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
         :class="isFlashing('network', item.id || item.name) ? 'border-slate-400 bg-slate-50/80 shadow-[0_12px_24px_-18px_rgba(15,23,42,0.45)]' : ''"
       >
         <div class="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
@@ -153,7 +144,6 @@ const {
             >删除</button>
           </div>
         </div>
-        <p v-if="matchesKey(`network:${item.id || item.name}`)" class="mt-3 text-xs leading-5 text-rose-600">{{ errorText }}</p>
       </article>
     </div>
 
@@ -166,7 +156,6 @@ const {
       :title="formModal.mode === 'edit' ? '编辑受管网络' : '创建受管网络'"
       :subtitle="formModal.mode === 'edit' ? `更新目标: ${formModal.originalName}` : '创建后会自动附加 moegate.managed=true 标签'"
       :saving="saving"
-      :error-text="matchesKey('form') ? errorText : ''"
       v-model:name="form.name"
       v-model:driver="form.driver"
       v-model:subnet="form.subnet"

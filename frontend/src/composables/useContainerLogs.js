@@ -1,5 +1,5 @@
 import { computed, ref } from 'vue';
-import { API_PREFIX, getApiBase, getAuthHeaders } from '../api/client';
+import { streamSSE } from '../api/client';
 import { loadContainerLogs } from '../stores/logsStore';
 
 export const LOG_TAIL_OPTIONS = [100, 200, 500, 1000];
@@ -95,64 +95,31 @@ export function useContainerLogs() {
     if (withTimestamps.value) params.set('timestamps', 'true');
 
     try {
-      const response = await fetch(
-        `${getApiBase()}${API_PREFIX}/containers/${encodeURIComponent(containerId)}/logs/stream?${params.toString()}`,
+      await streamSSE(
+        `/containers/${encodeURIComponent(containerId)}/logs/stream?${params.toString()}`,
         {
           method: 'GET',
-          headers: { ...getAuthHeaders({ includeCsrf: false }) },
-          credentials: 'include',
+          includeCsrf: false,
           signal: controller.signal,
+          onEvent: ({ type, data }) => {
+            if (type === 'log') {
+              for (const text of data.split('\n')) appendFollowLine(text);
+              return;
+            }
+            if (type === 'error') {
+              let message = '跟随日志失败';
+              try {
+                message = JSON.parse(data)?.msg || message;
+              } catch {
+                message = data || message;
+              }
+              followError.value = message;
+              // 服务端已经明确失败，主动断开，避免把连接挂到 max_seconds
+              controller.abort();
+            }
+          },
         },
       );
-
-      if (!response.ok) {
-        let message = `HTTP ${response.status}`;
-        try {
-          const data = await response.json();
-          message = data?.msg || message;
-        } catch {
-          // 非 JSON 响应，保留默认提示
-        }
-        throw new Error(message);
-      }
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const parts = buffer.split('\n\n');
-        buffer = parts.pop() || '';
-
-        for (const part of parts) {
-          if (!part.trim()) continue;
-          let eventType = 'log';
-          let data = '';
-          for (const line of part.split('\n')) {
-            if (line.startsWith('event: ')) eventType = line.slice(7).trim();
-            else if (line.startsWith('data: ')) data = line.slice(6);
-          }
-          if (eventType === 'log') {
-            for (const text of data.split('\n')) appendFollowLine(text);
-            continue;
-          }
-          if (eventType === 'error') {
-            let message = '跟随日志失败';
-            try {
-              message = JSON.parse(data)?.msg || message;
-            } catch {
-              message = data || message;
-            }
-            followError.value = message;
-            controller.abort();
-            break;
-          }
-        }
-      }
     } catch (err) {
       if (err?.name !== 'AbortError') {
         followError.value = err?.message || '跟随日志失败';

@@ -2,9 +2,9 @@
 
 from flask import Blueprint, g
 
+import services.runtime_settings as runtime_settings
 from core.responses import error, success
 from middleware import rate_limit, require_api_key, validate_json
-import services.runtime_settings as runtime_settings
 
 bp = Blueprint("system_alerts", __name__, url_prefix="/api/v1")
 

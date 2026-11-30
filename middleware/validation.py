@@ -1,7 +1,9 @@
 """JSON请求验证装饰器"""
 import logging
 from functools import wraps
-from flask import request, g
+
+from flask import g, request
+
 from core.responses import error
 
 logger = logging.getLogger(__name__)

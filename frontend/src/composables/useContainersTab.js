@@ -4,6 +4,7 @@ import {
   deleteContainer,
   loadComposeProjectDetail,
   loadContainerDetail,
+  loadContainerStats,
   renewComposeProject,
   renewContainer,
   restartComposeProject,
@@ -13,7 +14,8 @@ import {
   waitContainerDestroyStatus,
 } from '../stores/containersStore';
 import { useUiStore } from '../stores/uiStore';
-import { useConfirmAction, useFlashEffect, useInlineError } from './index';
+import { buildRuntimeFields, formatContainerId } from '../utils/format';
+import { useConfirmAction, useFlashEffect } from './index';
 
 export function useContainersTab({ containers }) {
   const containersStore = useContainersStore();
@@ -30,9 +32,25 @@ export function useContainersTab({ containers }) {
     { value: 'nameDesc', label: '名称（Z 到 A）' },
   ];
 
-  const { confirmModal, requestConfirm, onConfirm, onCancelConfirm } = useConfirmAction();
+  const { confirmModal, requestConfirm, setCheckboxChecked, onConfirm, onCancelConfirm } = useConfirmAction();
   const { flash, isFlashing } = useFlashEffect();
-  const { errorText, setError, clearError, matchesKey } = useInlineError();
+  const DELETE_IMAGE_PREF_KEY = 'moegate.deleteImageOnRemove';
+
+  function readDeleteImagePref() {
+    try {
+      return window.localStorage.getItem(DELETE_IMAGE_PREF_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  function writeDeleteImagePref(checked) {
+    try {
+      window.localStorage.setItem(DELETE_IMAGE_PREF_KEY, checked ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }
 
   const detailModal = ref({ open: false, title: '', data: null, loading: false, mode: '' });
   const forensicsModal = ref({ open: false, container: null });
@@ -153,12 +171,15 @@ export function useContainersTab({ containers }) {
     return (containers.value || []).filter((item) => !item.compose_project_id).length;
   });
 
-  function formatContainerId(id) {
-    const value = String(id || '').trim();
-    if (!value) return '-';
-    if (value.length <= 28) return value;
-    return `${value.slice(0, 12)}...${value.slice(-12)}`;
-  }
+  // 到期预警阈值：CTF 场景下 5 分钟内到期基本等于"马上就没了"，值得单独提示
+  const EXPIRING_SOON_SEC = 300;
+  const expiringSoonCount = computed(() => {
+    return (containers.value || []).filter((item) => {
+      const remain = Number(item?.remaining_time);
+      if (!Number.isFinite(remain) || remain <= 0) return false;
+      return remain <= EXPIRING_SOON_SEC;
+    }).length;
+  });
 
   async function refreshAll() {
     await containersStore.loadContainers();
@@ -166,23 +187,24 @@ export function useContainersTab({ containers }) {
 
   async function viewContainer(containerId) {
     try {
-      clearError();
       detailModal.value = { open: true, title: '容器详情', data: null, loading: true, mode: 'container' };
-      const data = await loadContainerDetail(containerId);
-      detailModal.value.data = data;
+      const [data, stats] = await Promise.all([
+        loadContainerDetail(containerId),
+        loadContainerStats(containerId).catch(() => null),
+      ]);
+      const runtime = buildRuntimeFields(stats);
+      detailModal.value.data = runtime ? { ...data, runtime } : data;
       detailModal.value.loading = false;
       flash('container', containerId);
     } catch (error) {
       detailModal.value.loading = false;
       detailModal.value.open = false;
-      setError(`container:${containerId}`, error.message || '加载容器详情失败');
-            uiStore.showMessage(error.message || '加载容器详情失败', 'error');
+      uiStore.showMessage(error.message || '加载容器详情失败', 'error');
     }
   }
 
   async function viewProject(projectId) {
     try {
-      clearError();
       detailModal.value = { open: true, title: 'Compose 项目详情', data: null, loading: true, mode: 'project' };
       const data = await loadComposeProjectDetail(projectId);
       detailModal.value.data = data;
@@ -191,8 +213,7 @@ export function useContainersTab({ containers }) {
     } catch (error) {
       detailModal.value.loading = false;
       detailModal.value.open = false;
-      setError(`project:${projectId}`, error.message || '加载 Compose 项目详情失败');
-            uiStore.showMessage(error.message || '加载 Compose 项目详情失败', 'error');
+      uiStore.showMessage(error.message || '加载 Compose 项目详情失败', 'error');
     }
   }
 
@@ -203,15 +224,13 @@ export function useContainersTab({ containers }) {
   function containerAction({ title, message, danger = false, id, type, apiFn, successMsg, failMsg, shouldFlash = true }) {
     requestConfirm(title, message, async () => {
       try {
-        clearError();
         actionPending.value = true;
         await apiFn(id);
         await refreshAll();
         if (shouldFlash) flash(type, id);
-              uiStore.showMessage(successMsg, 'success');
+        uiStore.showMessage(successMsg, 'success');
       } catch (error) {
-        setError(`${type}:${id}`, error.message || failMsg);
-              uiStore.showMessage(error.message || failMsg, 'error');
+        uiStore.showMessage(error.message || failMsg, 'error');
       } finally {
         actionPending.value = false;
       }
@@ -246,30 +265,41 @@ export function useContainersTab({ containers }) {
     try {
       await waitContainerDestroyStatus(id);
       await refreshAll();
-            uiStore.showMessage('容器删除成功', 'success');
+      uiStore.showMessage('容器删除成功', 'success');
     } catch (error) {
-      setError(`container:${id}`, error.message || '容器删除失败');
-            uiStore.showMessage(error.message || '容器删除失败', 'error');
+      uiStore.showMessage(error.message || '容器删除失败', 'error');
       await refreshAll();
     }
   }
 
   function removeManagedContainer(id) {
-    requestConfirm('删除容器', '确定要删除这个容器吗？此操作不可恢复。', async () => {
-      try {
-        clearError();
-        actionPending.value = true;
-        await deleteContainer(id);
-              uiStore.showMessage('删除任务已提交，正在后台执行...', 'info');
-        void monitorContainerDeletion(id);
-      } catch (error) {
-        setError(`container:${id}`, error.message || '容器删除失败');
-              uiStore.showMessage(error.message || '容器删除失败', 'error');
-        await refreshAll();
-      } finally {
-        actionPending.value = false;
-      }
-    }, true);
+    requestConfirm(
+      '删除容器',
+      '确定要删除这个容器吗？此操作不可恢复。',
+      async ({ checkboxChecked } = {}) => {
+        const deleteImage = !!checkboxChecked;
+        writeDeleteImagePref(deleteImage);
+        try {
+          actionPending.value = true;
+          await deleteContainer(id, { deleteImage });
+          uiStore.showMessage(
+            deleteImage ? '删除任务已提交（将尝试同时清理本地镜像）...' : '删除任务已提交，正在后台执行...',
+            'info',
+          );
+          void monitorContainerDeletion(id);
+        } catch (error) {
+          uiStore.showMessage(error.message || '容器删除失败', 'error');
+          await refreshAll();
+        } finally {
+          actionPending.value = false;
+        }
+      },
+      true,
+      {
+        checkboxLabel: '同时删除本地镜像（下次启动需重新拉取/构建，可节省磁盘空间）',
+        checkboxDefault: readDeleteImagePref(),
+      },
+    );
   }
 
   function restartProject(id) {
@@ -300,30 +330,41 @@ export function useContainersTab({ containers }) {
     try {
       await waitComposeProjectDestroyStatus(result);
       await refreshAll();
-            uiStore.showMessage('Compose 项目删除成功', 'success');
+      uiStore.showMessage('Compose 项目删除成功', 'success');
     } catch (error) {
-      setError(`project:${id}`, error.message || 'Compose 项目删除失败');
-            uiStore.showMessage(error.message || 'Compose 项目删除失败', 'error');
+      uiStore.showMessage(error.message || 'Compose 项目删除失败', 'error');
       await refreshAll();
     }
   }
 
   function removeProject(id) {
-    requestConfirm('删除 Compose 项目', '确定要删除整个 Compose 项目吗？此操作不可恢复。', async () => {
-      try {
-        clearError();
-        actionPending.value = true;
-        const result = await deleteComposeProject(id);
-              uiStore.showMessage('Compose 删除任务已提交，正在后台执行...', 'info');
-        void monitorProjectDeletion(id, result);
-      } catch (error) {
-        setError(`project:${id}`, error.message || 'Compose 项目删除失败');
-              uiStore.showMessage(error.message || 'Compose 项目删除失败', 'error');
-        await refreshAll();
-      } finally {
-        actionPending.value = false;
-      }
-    }, true);
+    requestConfirm(
+      '删除 Compose 项目',
+      '确定要删除整个 Compose 项目吗？此操作不可恢复。',
+      async ({ checkboxChecked } = {}) => {
+        const deleteImage = !!checkboxChecked;
+        writeDeleteImagePref(deleteImage);
+        try {
+          actionPending.value = true;
+          const result = await deleteComposeProject(id, { deleteImage });
+          uiStore.showMessage(
+            deleteImage ? 'Compose 删除任务已提交（将尝试同时清理本地镜像）...' : 'Compose 删除任务已提交，正在后台执行...',
+            'info',
+          );
+          void monitorProjectDeletion(id, result);
+        } catch (error) {
+          uiStore.showMessage(error.message || 'Compose 项目删除失败', 'error');
+          await refreshAll();
+        } finally {
+          actionPending.value = false;
+        }
+      },
+      true,
+      {
+        checkboxLabel: '同时删除本地镜像（下次启动需重新拉取/构建，可节省磁盘空间）',
+        checkboxDefault: readDeleteImagePref(),
+      },
+    );
   }
 
   return {
@@ -332,11 +373,10 @@ export function useContainersTab({ containers }) {
     sort,
     sortOptions,
     confirmModal,
+    setCheckboxChecked,
     onConfirm,
     onCancelConfirm,
     isFlashing,
-    errorText,
-    matchesKey,
     detailModal,
     forensicsModal,
     openForensics,
@@ -350,6 +390,7 @@ export function useContainersTab({ containers }) {
     composeContainerCount,
     composeProjectCount,
     standaloneContainerCount,
+    expiringSoonCount,
     formatContainerId,
     isProjectLeader,
     isProjectExpanded,

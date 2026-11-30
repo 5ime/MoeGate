@@ -1,13 +1,13 @@
 """FRP事件处理器"""
 import logging
 from dataclasses import dataclass
-from typing import Dict, Any, Optional, List, Tuple, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from config import config
+from services.frp.exceptions import FRPPortUnavailableError
 from services.frp.parser import list_proxies
 from services.frp.proxy_manager import add_proxy_config, add_proxy_configs_batch
 from services.frp.utils import build_proxy_config, build_proxy_name
-from services.frp.exceptions import FRPPortUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -66,12 +66,6 @@ def _find_available_remote_port(
     raise FRPPortUnavailableError(proxy_name, preferred_port, preferred_port)
 
 
-def _normalize_port_items(ports: Dict[str, Any]) -> List[Tuple[str, Any]]:
-    if not ports:
-        return []
-    return list(ports.items())
-
-
 def _resolve_user_type_for_port(user_type: Optional[str], *, primary: bool) -> Optional[str]:
     """多端口时仅首个代理可保留 HTTP/域名模式，其余强制 TCP。"""
     if primary or not user_type:
@@ -88,7 +82,7 @@ def _collect_proxy_requests(info: Dict[str, Any]) -> List[_ProxyBuildRequest]:
     if not container_name:
         return []
 
-    port_items = _normalize_port_items(info.get("ports") or {})
+    port_items = list((info.get("ports") or {}).items())
     if not port_items:
         compose_service = info.get("compose_service")
         if compose_service:
@@ -217,6 +211,7 @@ def create_configs_batch(infos: List[Dict[str, Any]]) -> None:
 
 def _persist_single_proxy_with_retry(proxy_config: Dict[str, Any]) -> bool:
     import time
+
     from services.frp.exceptions import FRPConfigError
 
     proxy_name = proxy_config.get("name")

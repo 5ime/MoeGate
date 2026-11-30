@@ -1,9 +1,10 @@
 # Python
 __pycache__/
 *.py[cod]
-*.pyc
 *.so
 .Python
+build/
+*.egg-info/
 
 # Virtual Environment
 venv/
@@ -11,7 +12,7 @@ ENV/
 env/
 .venv*/
 
-# IDE
+# IDE / OS
 .vscode/
 .idea/
 *.swp
@@ -30,19 +31,24 @@ frps.toml
 # Logs
 logs/
 *.log
-tests/*
 
 # Temporary files
 *.tmp
 *.bak
 *.cache
 
-# Frontend (Vite)
+# Frontend
 frontend/node_modules/
 frontend/dist/
-containers/*
-tests/*
-runtime/*
-# 运行时状态（配额锁、生命周期持久化、取证抓包落盘）
+frontend/test-results/
+frontend/playwright-report/
+
+# 运行时状态（凭据、配额锁、生命周期、受管镜像、取证落盘）
 .moegate/
+.moegate-data/
 captures/
+runtime/*
+!runtime/.gitkeep
+
+# 本地题目样例
+containers/

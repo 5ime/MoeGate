@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import BaseModal from '../BaseModal.vue';
-import { API_PREFIX, getApiBase, getAuthHeaders } from '../../api/client';
+import { streamSSE } from '../../api/client';
 
 const props = defineProps({
   visible: Boolean,
@@ -71,52 +71,15 @@ async function startStream(body) {
   abortController = new AbortController();
 
   try {
-    const headers = { 'Content-Type': 'application/json', ...getAuthHeaders() };
-
-    const resp = await fetch(`${getApiBase()}${API_PREFIX}/images/pull/stream`, {
+    await streamSSE('/images/pull/stream', {
       method: 'POST',
-      headers,
-      credentials: 'include',
-      body: JSON.stringify(body),
+      body,
       signal: abortController.signal,
-    });
-
-    if (!resp.ok) {
-      const text = await resp.text();
-      let msg = `HTTP ${resp.status}`;
-      try { msg = JSON.parse(text)?.msg || msg; } catch {}
-      status.value = 'error';
-      errorMsg.value = msg;
-      logs.value.push(`[错误] ${msg}`);
-      return;
-    }
-
-    const reader = resp.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-
-      buffer += decoder.decode(value, { stream: true });
-      const parts = buffer.split('\n\n');
-      buffer = parts.pop() || '';
-
-      for (const part of parts) {
-        if (!part.trim()) continue;
-        const lines = part.split('\n');
-        let eventType = 'log';
-        let data = '';
-        for (const line of lines) {
-          if (line.startsWith('event: ')) eventType = line.slice(7).trim();
-          else if (line.startsWith('data: ')) data = line.slice(6);
-        }
-
-        if (eventType === 'log') {
+      onEvent: ({ type, data }) => {
+        if (type === 'log') {
           logs.value.push(data);
           scrollToBottom();
-        } else if (eventType === 'result') {
+        } else if (type === 'result') {
           status.value = 'success';
           logs.value.push('[完成] 受管镜像拉取成功');
           scrollToBottom();
@@ -125,7 +88,7 @@ async function startStream(body) {
           } catch {
             emit('success', null);
           }
-        } else if (eventType === 'error') {
+        } else if (type === 'error') {
           status.value = 'error';
           try {
             const err = JSON.parse(data);
@@ -136,8 +99,8 @@ async function startStream(body) {
           logs.value.push(`[错误] ${errorMsg.value}`);
           scrollToBottom();
         }
-      }
-    }
+      },
+    });
 
     if (status.value === 'building') {
       status.value = 'error';

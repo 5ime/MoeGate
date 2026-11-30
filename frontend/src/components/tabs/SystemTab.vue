@@ -1,45 +1,43 @@
 <script setup>
-import { inject, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useSystemStore } from '../../stores/systemStore';
 import { useUiStore } from '../../stores/uiStore';
+import { formatRelativeTime } from '../../utils/format';
 import TrendChart from '../charts/TrendChart.vue';
 import StatCard from '../ui/StatCard.vue';
 import SectionCard from '../ui/SectionCard.vue';
 
 const systemStore = useSystemStore();
 const uiStore = useUiStore();
-const { systemStatus, metricsText, trend } = storeToRefs(systemStore);
+const { systemStatus, metricsText, trend, statusError, lastUpdatedAt } = storeToRefs(systemStore);
 
 const refreshing = ref(false);
-const preferencesLoading = ref(false);
-const openSystemPreferences = inject('openSystemPreferences', null);
+
+const updatedAtText = computed(() => formatRelativeTime(lastUpdatedAt.value));
 
 async function refresh() {
   try {
     refreshing.value = true;
     await systemStore.loadSystemPanel();
   } catch (error) {
-    uiStore.showMessage(error.message || '系统面板加载失败', 'error');
+    uiStore.showMessage(error.message || '概况面板加载失败', 'error');
   } finally {
     refreshing.value = false;
   }
 }
 
-async function openPreferences() {
-  if (preferencesLoading.value) return;
-  if (typeof openSystemPreferences !== 'function') {
-    uiStore.showMessage('系统偏好入口不可用', 'error');
+async function copyMetrics() {
+  const text = metricsText.value || '';
+  if (!text) {
+    uiStore.showMessage('暂无可复制的指标', 'warning');
     return;
   }
-
-  preferencesLoading.value = true;
   try {
-    await openSystemPreferences();
-  } catch (error) {
-    uiStore.showMessage(error.message || '加载偏好设置失败', 'error');
-  } finally {
-    preferencesLoading.value = false;
+    await navigator.clipboard.writeText(text);
+    uiStore.showMessage('指标已复制到剪贴板', 'success');
+  } catch {
+    uiStore.showMessage('复制失败，请手动选择文本', 'error');
   }
 }
 </script>
@@ -49,22 +47,17 @@ async function openPreferences() {
     <div class="rounded-xl border border-slate-200 p-5 md:p-6">
       <div class="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
         <div>
-          <p class="text-[12px] font-medium uppercase tracking-wider text-slate-500">系统运行</p>
+          <p class="text-[12px] font-medium uppercase tracking-wider text-slate-500">主机概况</p>
           <h2 class="mt-1 text-[24px] font-semibold leading-tight tracking-tight text-slate-900">状态总览</h2>
         </div>
         <div class="flex items-center gap-2">
-          <button
-            id="openSystemPreferencesBtn"
-            class="inline-flex h-8 items-center justify-center gap-1.5 rounded-[10px] border border-slate-200 bg-white px-3 text-xs font-medium text-slate-900 transition hover:border-[#d2d5dc] hover:bg-[#fbfbfc] active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-55"
-            :disabled="preferencesLoading || refreshing"
-            @click="openPreferences"
-          >偏好设置</button>
+          <span class="hidden text-[11px] text-slate-500 sm:inline">{{ updatedAtText }}</span>
           <button
             id="refreshSystemBtn"
             class="inline-flex h-8 items-center justify-center gap-1.5 rounded-[10px] border border-slate-900 bg-slate-900 px-3 text-xs font-medium text-white transition hover:border-slate-700 hover:bg-slate-700 active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-55"
             :disabled="refreshing"
             @click="refresh"
-          >{{ refreshing ? '刷新中...' : '刷新系统状态' }}</button>
+          >{{ refreshing ? '刷新中...' : '刷新概况' }}</button>
         </div>
       </div>
 
@@ -104,12 +97,28 @@ async function openPreferences() {
             <StatCard title="系统类型" :value="systemStatus?.system || '-'" value-id="sysSystem" />
             <StatCard title="Docker 版本" :value="systemStatus?.docker_version || '-'" value-id="sysDockerVersion" />
           </div>
+
+          <div class="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+            <StatCard
+              title="受管容器"
+              :value="systemStatus?.containers_running ?? '-'"
+              suffix="运行"
+              :secondary-value="systemStatus?.containers_total ?? '-'"
+              secondary-suffix="总数"
+            />
+            <StatCard title="独立容器" :value="systemStatus?.standalone_containers ?? '-'" />
+            <StatCard title="Compose 容器" :value="systemStatus?.compose_containers ?? '-'" />
+          </div>
+
+          <div v-if="statusError" class="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-rose-800">
+            服务状态读取失败：{{ statusError }}
+          </div>
         </div>
       </div>
     </div>
 
     <div class="rounded-xl border border-slate-200 p-5 md:p-6">
-        <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
           <h3 class="text-base font-semibold tracking-tight text-slate-900">资源趋势</h3>
           <span class="text-[13px] text-slate-500">最近 20 次采样</span>
         </div>
@@ -138,9 +147,16 @@ async function openPreferences() {
     </div>
 
     <div class="rounded-xl border border-slate-200 p-5 md:p-6">
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
         <h3 class="text-base font-semibold tracking-tight text-slate-900">Metrics</h3>
-        <span class="text-[13px] text-slate-500">Prometheus 文本</span>
+        <div class="flex items-center gap-2">
+          <span class="text-[13px] text-slate-500">Prometheus 文本</span>
+          <button
+            type="button"
+            class="inline-flex h-8 items-center justify-center rounded-[10px] border border-slate-200 bg-white px-3 text-xs font-medium text-slate-900 transition hover:border-[#d2d5dc] hover:bg-[#fbfbfc] active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-55"
+            @click="copyMetrics"
+          >复制</button>
+        </div>
       </div>
       <pre class="mt-1.5 max-h-[430px] overflow-auto rounded-xl border border-slate-200 bg-[#fbfbfc] p-3 font-mono text-xs leading-relaxed text-slate-900">{{ metricsText || '# 暂无指标' }}</pre>
     </div>

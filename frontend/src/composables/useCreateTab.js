@@ -35,14 +35,6 @@ export function useCreateTab() {
 
   const showBuildModal = ref(false);
   const buildPayload = ref(null);
-  const showPreferencesModal = ref(false);
-  const imageSourceInput = ref('');
-  const composeManagedSubnetPool = ref('172.30.0.0/16');
-  const composeManagedSubnetPrefix = ref('24');
-  const maxContainersInput = ref('');
-  const maxRenewTimesInput = ref('');
-  const limitsLoading = ref(false);
-  const limitsSaving = ref(false);
 
   function applyContainerDefaults(defaults = settings.value.containerDefaults) {
     const source = defaults || {};
@@ -156,70 +148,6 @@ export function useCreateTab() {
     buildPayload.value = null;
   }
 
-  async function loadContainerLimits() {
-    limitsLoading.value = true;
-    try {
-      const [limits, imageSource, networking] = await Promise.all([
-        settingsStore.loadContainerLimitsSetting(),
-        settingsStore.loadImageSourceSetting(),
-        settingsStore.loadNetworkingSetting(),
-      ]);
-      maxContainersInput.value = String(limits.maxContainers ?? 30);
-      maxRenewTimesInput.value = String(limits.maxRenewTimes ?? 3);
-      imageSourceInput.value = String(imageSource || '');
-      composeManagedSubnetPool.value = String(
-        networking?.composeManagedSubnetPool || settings.value.networking.composeManagedSubnetPool || '172.30.0.0/16',
-      );
-      composeManagedSubnetPrefix.value = String(
-        networking?.composeManagedSubnetPrefix ?? settings.value.networking.composeManagedSubnetPrefix ?? 24,
-      );
-    } catch (error) {
-      uiStore.showMessage(error.message || '加载偏好设置失败', 'error');
-    } finally {
-      limitsLoading.value = false;
-    }
-  }
-
-  async function savePreferences() {
-    limitsSaving.value = true;
-    try {
-      const maxContainers = Number.parseInt(String(maxContainersInput.value || '').trim(), 10);
-      const maxRenewTimes = Number.parseInt(String(maxRenewTimesInput.value || '').trim(), 10);
-      if (!Number.isFinite(maxContainers) || maxContainers <= 0) {
-        throw new Error('最大容器数需为正整数');
-      }
-      if (!Number.isFinite(maxRenewTimes) || maxRenewTimes < 0) {
-        throw new Error('最大续期次数需为非负整数');
-      }
-
-      await Promise.all([
-        settingsStore.saveImageSourceSetting(imageSourceInput.value),
-        settingsStore.saveNetworkingSetting(composeManagedSubnetPool.value, composeManagedSubnetPrefix.value),
-        settingsStore.saveContainerLimitsSetting(maxContainers, maxRenewTimes),
-      ]);
-      imageSourceInput.value = String(settings.value.imageSource || '');
-      composeManagedSubnetPool.value = String(settings.value.networking.composeManagedSubnetPool || '172.30.0.0/16');
-      composeManagedSubnetPrefix.value = String(settings.value.networking.composeManagedSubnetPrefix ?? 24);
-      maxContainersInput.value = String(settings.value.containerLimits.maxContainers);
-      maxRenewTimesInput.value = String(settings.value.containerLimits.maxRenewTimes);
-      uiStore.showMessage('偏好设置已更新', 'success');
-      closePreferencesModal();
-    } catch (error) {
-      uiStore.showMessage(error.message || '保存偏好设置失败', 'error');
-    } finally {
-      limitsSaving.value = false;
-    }
-  }
-
-  async function openPreferencesModal() {
-    showPreferencesModal.value = true;
-    await loadContainerLimits();
-  }
-
-  function closePreferencesModal() {
-    showPreferencesModal.value = false;
-  }
-
   function validateEnvFormat() {
     const raw = String(form.envText || '').trim();
     if (!raw) {
@@ -242,22 +170,11 @@ export function useCreateTab() {
 
   return {
     buildPayload,
-    closePreferencesModal,
-    composeManagedSubnetPool,
-    composeManagedSubnetPrefix,
     form,
-    imageSourceInput,
-    limitsLoading,
-    limitsSaving,
-    maxContainersInput,
-    maxRenewTimesInput,
     onBuildClose,
     onBuildSuccess,
-    openPreferencesModal,
     resetForm,
-    savePreferences,
     showBuildModal,
-    showPreferencesModal,
     submit,
     validateEnvFormat,
   };

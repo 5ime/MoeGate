@@ -1,7 +1,7 @@
 """FRP代理管理"""
 import logging
 import threading
-from typing import Tuple, Dict, Any, Optional, List
+from typing import Any, Dict, List, Optional, Tuple
 
 from services.frp.client import get_frp_config, update_frp_config
 from services.frp.config_document import (
@@ -12,8 +12,8 @@ from services.frp.config_document import (
     upsert_proxy_in_document,
     validate_and_fix_document,
 )
-from services.frp.utils import generate_proxy_section, get_common_config, normalize_proxy_config
 from services.frp.exceptions import FRPConfigError
+from services.frp.utils import generate_proxy_section, get_common_config, normalize_proxy_config
 
 logger = logging.getLogger(__name__)
 

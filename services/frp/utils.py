@@ -1,8 +1,9 @@
 """FRP工具函数"""
 import ipaddress
-import re
 import logging
-from typing import Optional, Tuple, Dict, Any
+import re
+from typing import Any, Dict, Optional, Tuple
+
 from config import config
 from services.frp.exceptions import FRPConfigError
 
@@ -167,13 +168,13 @@ def generate_domain(
 
 def generate_proxy_section(proxy_config: Dict[str, Any]) -> str:
     """生成代理配置段（TOML格式）
-    
+
     Args:
         proxy_config: 代理配置字典
-        
+
     Returns:
         str: TOML格式的代理配置段
-        
+
     Raises:
         FRPConfigError: 配置缺少必要字段时抛出
     """
@@ -251,18 +252,18 @@ def get_common_config() -> str:
 
 def determine_proxy_type(user_type: Optional[str], container_name: str, local_port: int) -> Tuple[bool, str]:
     """确定代理类型和来源
-    
+
     Args:
         user_type: 用户指定的代理类型
         container_name: 容器名称
         local_port: 本地端口
-        
+
     Returns:
         Tuple[bool, str]: (是否为HTTP类型, 类型来源说明)
     """
     if not config.FRP_USE_DOMAIN:
         return False, "TCP类型(FRP_USE_DOMAIN=false)"
-    
+
     if user_type:
         user_type = user_type.lower().strip()
         if user_type == 'http':
@@ -275,10 +276,10 @@ def determine_proxy_type(user_type: Optional[str], container_name: str, local_po
             return False, "用户指定(tcp)"
         else:
             logger.warning("无效的代理类型 '%s'，默认使用TCP类型", user_type)
-    
+
     if config.FRP_DOMAIN_SUFFIX:
         return True, "域名配置"
-    
+
     return False, "默认(TCP)"
 
 
@@ -316,6 +317,6 @@ def build_proxy_config(
     else:
         proxy_config['type'] = 'tcp'
         proxy_config['remotePort'] = remote_port
-    
+
     return proxy_config, type_source
 

@@ -13,17 +13,34 @@ export function useConfirmAction() {
     danger: false,
     loading: false,
     action: null,
+    checkboxLabel: '',
+    checkboxChecked: false,
   });
 
-  function requestConfirm(title, message, action, danger = false) {
-    confirmModal.value = { open: true, title, message, danger, loading: false, action };
+  function requestConfirm(title, message, action, danger = false, options = {}) {
+    confirmModal.value = {
+      open: true,
+      title,
+      message,
+      danger,
+      loading: false,
+      action,
+      checkboxLabel: String(options.checkboxLabel || ''),
+      checkboxChecked: !!options.checkboxDefault,
+    };
+  }
+
+  function setCheckboxChecked(checked) {
+    confirmModal.value.checkboxChecked = !!checked;
   }
 
   async function onConfirm() {
     if (!confirmModal.value.action) return;
+    const action = confirmModal.value.action;
+    const checkboxChecked = !!confirmModal.value.checkboxChecked;
     confirmModal.value.loading = true;
     try {
-      await confirmModal.value.action();
+      await action({ checkboxChecked });
     } finally {
       resetConfirm();
     }
@@ -34,8 +51,17 @@ export function useConfirmAction() {
   }
 
   function resetConfirm() {
-    confirmModal.value = { open: false, title: '', message: '', danger: false, loading: false, action: null };
+    confirmModal.value = {
+      open: false,
+      title: '',
+      message: '',
+      danger: false,
+      loading: false,
+      action: null,
+      checkboxLabel: '',
+      checkboxChecked: false,
+    };
   }
 
-  return { confirmModal, requestConfirm, onConfirm, onCancelConfirm };
+  return { confirmModal, requestConfirm, setCheckboxChecked, onConfirm, onCancelConfirm };
 }

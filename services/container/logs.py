@@ -10,7 +10,7 @@ import re
 import threading
 import time
 from datetime import datetime
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Dict, List, Optional
 
 from docker.errors import NotFound
 

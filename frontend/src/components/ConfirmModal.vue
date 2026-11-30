@@ -9,9 +9,11 @@ const props = defineProps({
   cancelText: { type: String, default: '取消' },
   danger: { type: Boolean, default: false },
   loading: { type: Boolean, default: false },
+  checkboxLabel: { type: String, default: '' },
+  checkboxChecked: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['confirm', 'cancel']);
+const emit = defineEmits(['confirm', 'cancel', 'update:checkboxChecked']);
 </script>
 
 <template>
@@ -25,6 +27,20 @@ const emit = defineEmits(['confirm', 'cancel']);
     @close="emit('cancel')"
   >
     <p class="text-sm leading-relaxed text-slate-600">{{ message }}</p>
+
+    <label
+      v-if="checkboxLabel"
+      class="mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs leading-5 text-slate-700"
+    >
+      <input
+        type="checkbox"
+        class="mt-0.5 rounded border-slate-300"
+        :checked="checkboxChecked"
+        :disabled="loading"
+        @change="emit('update:checkboxChecked', $event.target.checked)"
+      />
+      <span>{{ checkboxLabel }}</span>
+    </label>
 
     <template #footer>
       <button

@@ -1,11 +1,9 @@
 <script setup>
 const props = defineProps({
   form: { type: Object, required: true },
-  limitsLoading: { type: Boolean, default: false },
-  limitsSaving: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['open-preferences', 'reset']);
+const emit = defineEmits(['reset']);
 </script>
 
 <template>
@@ -18,14 +16,6 @@ const emit = defineEmits(['open-preferences', 'reset']);
       <span v-else class="text-xs text-slate-400">请先选择部署来源</span>
     </div>
     <div class="flex items-center gap-2">
-      <button
-        type="button"
-        class="inline-flex h-9 items-center justify-center gap-1.5 rounded-[10px] border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-900 transition hover:border-[#d2d5dc] hover:bg-[#fbfbfc] active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-55"
-        :disabled="props.limitsLoading || props.limitsSaving"
-        @click="emit('open-preferences')"
-      >
-        偏好设置
-      </button>
       <button type="button" class="inline-flex h-9 items-center justify-center gap-1.5 rounded-[10px] border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-900 transition hover:border-[#d2d5dc] hover:bg-[#fbfbfc] active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-55" @click="emit('reset')">重置</button>
       <button type="submit" class="inline-flex h-9 items-center justify-center gap-1.5 rounded-[10px] border border-slate-900 bg-slate-900 px-3.5 text-sm font-medium text-white transition hover:border-slate-700 hover:bg-slate-700 active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-55">
         创建容器

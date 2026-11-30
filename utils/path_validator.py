@@ -1,8 +1,8 @@
 """路径验证工具"""
-import os
-import re
-import platform
 import logging
+import os
+import platform
+import re
 from pathlib import Path
 
 from config import config

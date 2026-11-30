@@ -1,7 +1,7 @@
 """事件系统 - 解耦服务层之间的依赖"""
 import logging
 import threading
-from typing import Dict, Any, Callable, List
+from typing import Any, Callable, Dict, List
 
 logger = logging.getLogger(__name__)
 

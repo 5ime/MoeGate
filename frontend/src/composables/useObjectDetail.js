@@ -33,6 +33,12 @@ const FIELD_LABEL_MAP = {
   restartpolicy: '重启策略',
   starttime: '启动时间',
   remainingtime: '剩余时间',
+  cpupercent: 'CPU 占用',
+  memorypercent: '内存占比',
+  memoryusage: '内存使用',
+  networkio: '网络 I/O',
+  blockio: '磁盘 I/O',
+  pids: '进程数',
 };
 
 export function flattenObject(obj, prefix = '') {

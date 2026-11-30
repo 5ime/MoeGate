@@ -1,11 +1,7 @@
-"""运行态设置存储：API 可变字段的统一写入入口。
+"""运行态设置存储：API 可变字段写入同一 config 对象。
 
-启动时 ``config`` 从环境变量加载；运行期修改经此模块写入同一 ``config`` 对象。
-读侧仍可直接 ``from config import config``，无需全量迁移读路径。
-
-多 worker 场景可设置 ``RUNTIME_STORE_PERSIST=true``，运行态字段写入
-``ALLOWED_BASE_DIR/.moegate/runtime_settings.json`` 供进程间共享；进程重启仍恢复
-环境变量启动值（与 lifecycle.json 类似，仅服务运行期有效）。
+默认落盘 ``ALLOWED_BASE_DIR/.moegate/runtime_settings.json``，启动时
+``restore_persisted()`` 恢复；多 worker 通过该文件共享。
 """
 
 from typing import Any, Dict, FrozenSet, Optional
@@ -19,6 +15,12 @@ RUNTIME_FIELDS: FrozenSet[str] = frozenset({
     "WEBUI_POLL_INTERVAL_SEC",
     "MAX_CONTAINERS",
     "MAX_RENEW_TIMES",
+    "MAX_TIME",
+    "MIN_PORT",
+    "MAX_PORT",
+    "CONTAINER_MEMORY_LIMIT",
+    "CONTAINER_CPU_LIMIT",
+    "CONTAINER_CPU_SHARES",
     "COMPOSE_MANAGED_SUBNET_POOL",
     "COMPOSE_MANAGED_SUBNET_PREFIX",
     "ALERT_WEBHOOK_URL",
@@ -34,6 +36,19 @@ RUNTIME_FIELDS: FrozenSet[str] = frozenset({
     "FRP_USE_DOMAIN",
     "FRP_DOMAIN_SUFFIX",
     "FRP_ADMIN_ADDR",
+    "API_ALLOWED_IPS",
+    "ENABLE_TRAFFIC_CAPTURE",
+    "TRAFFIC_CAPTURE_DEFAULT",
+    "TRAFFIC_CAPTURE_RETENTION_HOURS",
+    "TRAFFIC_CAPTURE_QUOTA_MB",
+    "TRAFFIC_CAPTURE_FILTER",
+    "TRAFFIC_CAPTURE_ROTATE_MB",
+    "TRAFFIC_CAPTURE_MAX_FILES",
+    "COMPOSE_POLICY",
+    "COMPOSE_UNSUPPORTED",
+    "RATE_LIMIT_PER_MIN",
+    "AUTH_FAILURE_LIMIT_PER_MIN",
+    "API_SESSION_TTL_SEC",
 })
 
 _boot_snapshot: Optional[Dict[str, Any]] = None
@@ -55,14 +70,20 @@ def _capture_current_values() -> Dict[str, Any]:
     return {name: getattr(config, name) for name in RUNTIME_FIELDS}
 
 
+def _refresh_derived_fields(changed: Dict[str, Any]) -> None:
+    if "API_ALLOWED_IPS" in changed:
+        config.refresh_api_allowed_networks()
+
+
 def _apply_values(values: Dict[str, Any]) -> None:
     for name, value in values.items():
         if name in RUNTIME_FIELDS:
             setattr(config, name, value)
+    _refresh_derived_fields(values)
 
 
 def capture_boot_snapshot() -> Dict[str, Any]:
-    """记录启动时运行态字段快照，供对比或调试。"""
+    """记录启动时运行态字段快照（环境变量值），供配额上限对比。"""
     global _boot_snapshot
     _boot_snapshot = _capture_current_values()
     return dict(_boot_snapshot)
@@ -81,6 +102,14 @@ def reload_from_backend() -> None:
         _apply_values(updates)
 
 
+def restore_persisted() -> Dict[str, Any]:
+    """启动时从落盘恢复；无文件则保持环境变量值。"""
+    values = _get_backend().load()
+    if values:
+        _apply_values(values)
+    return dict(values or {})
+
+
 def get(name: str) -> Any:
     if name not in RUNTIME_FIELDS:
         raise KeyError(f"{name} 不是运行态可变字段")
@@ -97,11 +126,12 @@ def set(name: str, value: Any) -> None:
     if name not in RUNTIME_FIELDS:
         raise KeyError(f"{name} 不是运行态可变字段")
     setattr(config, name, value)
+    _refresh_derived_fields({name: value})
     _get_backend().save(_capture_current_values())
 
 
 def reset_session() -> None:
-    """将共享后端对齐到启动快照（进程组启动时调用，保证重启后恢复环境变量）。"""
+    """将共享后端对齐到启动快照（测试或显式回滚时使用）。"""
     values = get_boot_snapshot()
     _apply_values(values)
     _get_backend().save(values)

@@ -26,7 +26,7 @@ function updateField(field, event) {
   <BaseModal
     :visible="visible"
     title="Compose 网络池"
-    subtitle="网络页与创建页共用这份 Compose 受管子网配置"
+    subtitle="Compose 项目自动分配子网的来源，修改后仅影响新项目"
     icon="bolt"
     width="max-w-[760px]"
     @close="emit('close')"

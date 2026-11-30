@@ -2,7 +2,7 @@
 import hmac
 from typing import Optional
 
-from flask import request, Response
+from flask import Response, request
 
 from config import config
 

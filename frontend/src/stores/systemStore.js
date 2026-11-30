@@ -17,6 +17,8 @@ function parsePercent(value) {
 export const useSystemStore = defineStore('system', () => {
   const systemStatus = ref(null);
   const metricsText = ref('');
+  const lastUpdatedAt = ref(0);
+  const statusError = ref('');
   const trend = ref({
     cpu: [],
     mem: [],
@@ -26,6 +28,8 @@ export const useSystemStore = defineStore('system', () => {
   function reset() {
     systemStatus.value = null;
     metricsText.value = '';
+    lastUpdatedAt.value = 0;
+    statusError.value = '';
     trend.value.cpu = [];
     trend.value.mem = [];
     trend.value.ts = [];
@@ -48,12 +52,19 @@ export const useSystemStore = defineStore('system', () => {
   }
 
   async function loadSystemStatus() {
-    const result = await apiRequest('/status');
-    systemStatus.value = result?.data || null;
-    const cpu = parsePercent(systemStatus.value?.cpu_usage);
-    const mem = parsePercent(systemStatus.value?.memory_usage);
-    pushTrendSample(cpu, mem);
-    return systemStatus.value;
+    try {
+      const result = await apiRequest('/status');
+      systemStatus.value = result?.data || null;
+      statusError.value = '';
+      lastUpdatedAt.value = Date.now();
+      const cpu = parsePercent(systemStatus.value?.cpu_usage);
+      const mem = parsePercent(systemStatus.value?.memory_usage);
+      pushTrendSample(cpu, mem);
+      return systemStatus.value;
+    } catch (error) {
+      statusError.value = error?.message || '状态获取失败';
+      throw error;
+    }
   }
 
   async function loadMetrics() {
@@ -112,6 +123,8 @@ export const useSystemStore = defineStore('system', () => {
   return {
     systemStatus,
     metricsText,
+    lastUpdatedAt,
+    statusError,
     trend,
     reset,
     loadSystemStatus,

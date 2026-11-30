@@ -22,11 +22,10 @@ const {
   sort,
   sortOptions,
   confirmModal,
+  setCheckboxChecked,
   onConfirm,
   onCancelConfirm,
   isFlashing,
-  errorText,
-  matchesKey,
   detailModal,
   forensicsModal,
   openForensics,
@@ -40,6 +39,7 @@ const {
   composeContainerCount,
   composeProjectCount,
   standaloneContainerCount,
+  expiringSoonCount,
   formatContainerId,
   isProjectLeader,
   isProjectExpanded,
@@ -70,7 +70,7 @@ const {
           class="inline-flex h-8 items-center justify-center gap-1.5 rounded-[10px] border border-slate-200 bg-white px-3 text-xs font-medium text-slate-900 transition hover:border-[#d2d5dc] hover:bg-[#fbfbfc] active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-55"
           @click="switchTab?.('system')"
         >
-          查看系统监控
+          查看概况
         </button>
       </div>
 
@@ -85,6 +85,17 @@ const {
           :secondary-value="composeProjectCount"
           secondary-suffix="项目"
         />
+      </div>
+
+      <div
+        v-if="expiringSoonCount"
+        class="mt-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900"
+        role="status"
+      >
+        <svg class="mt-[1px] h-4 w-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 2m6-2a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+        <span>有 <strong>{{ expiringSoonCount }}</strong> 个容器将在 5 分钟内到期，请及时续期或调整创建时长。</span>
       </div>
     </div>
 
@@ -103,7 +114,7 @@ const {
       v-if="visibleContainers.length"
     >
       <div
-        class="mb-5 break-inside-avoid rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition "
+        class="mb-5 break-inside-avoid rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
         :class="isFlashing('container', item.id) || isFlashing('project', item.compose_project_id) ? 'entity-flash' : ''"
         v-for="item in visibleContainers"
         :key="item.id || item.name"
@@ -188,12 +199,6 @@ const {
           </div>
         </div>
 
-        <p
-          v-if="errorText && (matchesKey(`container:${item.id}`) || (item.compose_project_id && isProjectLeader(item) && matchesKey(`project:${item.compose_project_id}`)))"
-          class="mt-2 text-xs leading-5 text-slate-600"
-        >
-          {{ errorText }}
-        </p>
       </div>
     </div>
 
@@ -226,6 +231,9 @@ const {
       :message="confirmModal.message"
       :danger="confirmModal.danger"
       :loading="confirmModal.loading"
+      :checkbox-label="confirmModal.checkboxLabel"
+      :checkbox-checked="confirmModal.checkboxChecked"
+      @update:checkbox-checked="setCheckboxChecked"
       @confirm="onConfirm"
       @cancel="onCancelConfirm"
     />

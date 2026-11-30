@@ -9,7 +9,7 @@ import {
   useFrpStore,
 } from '../stores/frpStore';
 import { useUiStore } from '../stores/uiStore';
-import { useConfirmAction, useFlashEffect, useInlineError } from './index';
+import { useConfirmAction, useFlashEffect } from './index';
 
 export function useFrpTab() {
   const frpStore = useFrpStore();
@@ -44,8 +44,6 @@ export function useFrpTab() {
   const preferencesLoading = ref(false);
   const preferencesSaving = ref(false);
   const adminPasswordSet = ref(false);
-  const createInlineError = ref('');
-  const editInlineError = ref('');
   const preferencesForm = reactive({
     serverAddr: '',
     serverPort: '7000',
@@ -60,7 +58,6 @@ export function useFrpTab() {
 
   const { confirmModal, requestConfirm, onConfirm, onCancelConfirm } = useConfirmAction();
   const { flash, isFlashing } = useFlashEffect();
-  const { errorText: proxyErrorText, setError: setProxyError, matchesKey: matchesProxyKey } = useInlineError();
 
   const configModal = ref(false);
 
@@ -95,7 +92,6 @@ export function useFrpTab() {
     form.remotePort = '';
     form.type = 'tcp';
     form.domain = '';
-    createInlineError.value = '';
   }
 
   async function refresh() {
@@ -168,7 +164,6 @@ export function useFrpTab() {
 
   async function submitProxy() {
     createPending.value = true;
-    createInlineError.value = '';
     try {
       if (!form.name.trim() || !form.localPort) {
         uiStore.showMessage('请填写名称和本地端口', 'error');
@@ -189,7 +184,6 @@ export function useFrpTab() {
       createModal.value = false;
       await refresh();
     } catch (error) {
-      createInlineError.value = error.message || '创建代理失败';
       uiStore.showMessage(error.message || '创建代理失败', 'error');
     } finally {
       createPending.value = false;
@@ -224,7 +218,6 @@ export function useFrpTab() {
   }
 
   async function openEdit(proxyName) {
-    editInlineError.value = '';
     try {
       const proxy = await loadFrpProxy(proxyName);
       if (!proxy) {
@@ -253,7 +246,6 @@ export function useFrpTab() {
   async function saveEdit() {
     if (!editingName.value) return;
     editPending.value = true;
-    editInlineError.value = '';
     try {
       const payload = {};
       if (editForm.type.trim()) payload.type = editForm.type.trim();
@@ -270,7 +262,6 @@ export function useFrpTab() {
       cancelEdit();
       await refresh();
     } catch (error) {
-      editInlineError.value = error.message || '更新代理失败';
       uiStore.showMessage(error.message || '更新代理失败', 'error');
     } finally {
       editPending.value = false;
@@ -288,7 +279,6 @@ export function useFrpTab() {
         uiStore.showMessage('FRP 代理删除成功', 'success');
         await refresh();
       } catch (error) {
-        setProxyError(`proxy:${proxyName}`, error.message || '删除代理失败');
         uiStore.showMessage(error.message || '删除代理失败', 'error');
       } finally {
         deletingName.value = '';
@@ -304,12 +294,10 @@ export function useFrpTab() {
     configModal,
     configPending,
     confirmModal,
-    createInlineError,
     createModal,
     createPending,
     deletingName,
     editForm,
-    editInlineError,
     editPending,
     editingName,
     filteredProxies,
@@ -318,7 +306,6 @@ export function useFrpTab() {
     frp,
     healthState,
     isFlashing,
-    matchesProxyKey,
     onCancelConfirm,
     onConfirm,
     openEdit,
@@ -327,7 +314,6 @@ export function useFrpTab() {
     preferencesLoading,
     preferencesModal,
     preferencesSaving,
-    proxyErrorText,
     proxyKeyword,
     refresh,
     refreshing,

@@ -3,7 +3,7 @@
 import logging
 import re
 from datetime import datetime, timezone
-from typing import Dict, Any, Optional, Sequence
+from typing import Any, Dict, Optional, Sequence
 
 from config import config
 from infra.docker import ensure_client
@@ -209,6 +209,7 @@ def _collect_docker_snapshot() -> Dict[str, Any]:
         managed_containers = client.containers.list(all=True, filters={"label": "moegate.managed=true"})
         standalone_count = 0
         compose_count = 0
+        managed_running = 0
         compose_projects = set()
         for container in managed_containers:
             try:
@@ -216,6 +217,9 @@ def _collect_docker_snapshot() -> Dict[str, Any]:
                     container.reload()
             except Exception:
                 pass
+
+            if str(getattr(container, "status", "") or "").lower() == "running":
+                managed_running += 1
 
             labels = ((container.attrs or {}).get("Config") or {}).get("Labels") or {}
             compose_project_id = str(labels.get("moegate.compose_project_id") or "").strip()
@@ -227,9 +231,12 @@ def _collect_docker_snapshot() -> Dict[str, Any]:
 
         return {
             "docker_version": docker_ver or "unknown",
+            # 宿主 Docker 全局统计（告警/容量参考）
             "containers_running": docker_running,
             "containers_total": docker_total,
             "max_containers": int(getattr(config, "MAX_CONTAINERS", 0) or 0) or None,
+            # 仅 moegate.managed=true 的受管容器
+            "managed_running": managed_running,
             "managed_total": len(managed_containers),
             "standalone_managed": standalone_count,
             "compose_managed": compose_count,

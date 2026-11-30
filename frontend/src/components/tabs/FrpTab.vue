@@ -17,12 +17,10 @@ const {
   configModal,
   configPending,
   confirmModal,
-  createInlineError,
   createModal,
   createPending,
   deletingName,
   editForm,
-  editInlineError,
   editPending,
   editingName,
   filteredProxies,
@@ -30,7 +28,6 @@ const {
   frp,
   healthState,
   isFlashing,
-  matchesProxyKey,
   onCancelConfirm,
   onConfirm,
   openEdit,
@@ -39,7 +36,6 @@ const {
   preferencesLoading,
   preferencesModal,
   preferencesSaving,
-  proxyErrorText,
   proxyKeyword,
   refresh,
   refreshing,
@@ -148,7 +144,6 @@ const {
         :can-edit="frp.enabled && !editPending"
         :can-delete="frp.enabled"
         :deleting="deletingName === proxy.name"
-        :inline-error="proxyErrorText && matchesProxyKey(`proxy:${proxy.name}`) ? proxyErrorText : ''"
         @edit="openEdit"
         @delete="removeProxy"
       />
@@ -162,7 +157,6 @@ const {
       :visible="createModal"
       :pending="createPending"
       :enabled="frp.enabled"
-      :inline-error="createInlineError"
       v-model:name="form.name"
       v-model:localPort="form.localPort"
       v-model:remotePort="form.remotePort"
@@ -193,7 +187,6 @@ const {
     <FrpEditProxyModal
       :visible="!!editingName"
       :pending="editPending"
-      :inline-error="editInlineError"
       v-model:type="editForm.type"
       v-model:localPort="editForm.localPort"
       v-model:remotePort="editForm.remotePort"

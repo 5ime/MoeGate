@@ -3,7 +3,9 @@ import logging
 import time
 import uuid
 from functools import wraps
-from flask import request, g
+
+from flask import g, request
+
 from config import config
 from middleware.ip import get_client_ip
 

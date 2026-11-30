@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const devApiTarget = process.env.VITE_DEV_API_TARGET || 'http://127.0.0.1:8080';
@@ -32,8 +33,44 @@ function moegateBuildInfoPlugin() {
   };
 }
 
+// 预压缩：runtime 不再做 gzip/brotli，直接发 .br/.gz，后端只负责按 Accept-Encoding 选文件。
+// hashed 资源文件名会随内容变化，压缩文件不会过期，跟着一起落盘即可。
+function moegatePrecompressPlugin() {
+  const targets = new Set(['.html', '.js', '.css', '.svg', '.json', '.webmanifest']);
+  const minBytes = 1024;
+  const outDir = path.resolve(__dirname, '../static');
+
+  function walk(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+        continue;
+      }
+      if (!targets.has(path.extname(entry.name))) continue;
+      const raw = fs.readFileSync(full);
+      if (raw.length < minBytes) continue;
+      fs.writeFileSync(`${full}.br`, zlib.brotliCompressSync(raw, {
+        params: {
+          [zlib.constants.BROTLI_PARAM_QUALITY]: 11,
+          [zlib.constants.BROTLI_PARAM_SIZE_HINT]: raw.length,
+        },
+      }));
+      fs.writeFileSync(`${full}.gz`, zlib.gzipSync(raw, { level: 9 }));
+    }
+  }
+
+  return {
+    name: 'moegate-precompress',
+    apply: 'build',
+    closeBundle() {
+      if (fs.existsSync(outDir)) walk(outDir);
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [vue(), moegateBuildInfoPlugin()],
+  plugins: [vue(), moegateBuildInfoPlugin(), moegatePrecompressPlugin()],
   base: '/static/',
   build: {
     outDir: '../static',

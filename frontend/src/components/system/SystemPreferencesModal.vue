@@ -12,6 +12,7 @@ const props = defineProps({
   webhookUrlSet: { type: Boolean, default: false },
   webhookUrlMasked: { type: String, default: '' },
   webhookTimeout: { type: String, default: '5' },
+  allowedIpsText: { type: String, default: '' },
 });
 
 const emit = defineEmits([
@@ -21,6 +22,7 @@ const emit = defineEmits([
   'webhook-url-touched',
   'update:webhookUrl',
   'update:webhookTimeout',
+  'update:allowedIpsText',
 ]);
 
 const webhookEnabled = computed(() => props.webhookUrlSet || Boolean(String(props.webhookUrl || '').trim()));
@@ -36,13 +38,30 @@ function updateField(field, event) {
 <template>
   <BaseModal
     :visible="visible"
-    title="偏好设置"
-    subtitle="Webhook 告警统一在此维护"
+    title="告警与访问控制"
+    subtitle="告警推送与 API 调用方白名单"
     icon="bolt"
     width="max-w-[760px]"
     @close="emit('close')"
   >
     <div class="space-y-4">
+      <SectionCard
+        title="API 调用方白名单"
+        description="限制可登录 / 调用受保护 API 的来源 IP 或 CIDR。留空表示不限制。"
+      >
+        <label class="block text-xs font-medium text-slate-600">允许的 IP / CIDR</label>
+        <textarea
+          :value="allowedIpsText"
+          rows="4"
+          class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm outline-none transition focus:border-slate-400"
+          placeholder="每行一个，例如：&#10;127.0.0.1&#10;10.0.0.0/8&#10;192.168.1.10"
+          @input="emit('update:allowedIpsText', $event.target.value)"
+        />
+        <p class="mt-2 text-xs leading-5 text-slate-500">
+          保存后重启仍生效。非空时必须包含当前出口 IP；反代后请先配可信反代。
+        </p>
+      </SectionCard>
+
       <SectionCard title="Webhook" description="填写后默认启用资源告警，并可用于容器异常通知。">
         <template #header>
           <span

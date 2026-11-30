@@ -9,7 +9,6 @@ const props = defineProps({
   title: { type: String, default: '创建受管网络' },
   subtitle: { type: String, default: '' },
   saving: { type: Boolean, default: false },
-  errorText: { type: String, default: '' },
 
   name: { type: String, default: '' },
   driver: { type: String, default: 'bridge' },
@@ -136,8 +135,6 @@ function updateBool(field, event) {
           </template>
         </KeyValueLinesEditor>
       </SectionCard>
-
-      <p v-if="errorText" class="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs leading-5 text-rose-600">{{ errorText }}</p>
     </div>
 
     <template #footer>

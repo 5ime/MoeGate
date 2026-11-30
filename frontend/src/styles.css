@@ -32,10 +32,7 @@
     font-family: "SF Pro Text", "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif;
     line-height: 1.6;
     color: var(--text-1);
-    background:
-      radial-gradient(circle at 8% -20%, rgba(255, 255, 255, 0.82), rgba(255, 255, 255, 0) 38%),
-      radial-gradient(circle at 95% 0%, rgba(235, 238, 243, 0.72), rgba(235, 238, 243, 0) 36%),
-      linear-gradient(180deg, #f7f8fa 0%, #f2f3f6 100%);
+    background: var(--bg-0);
   }
 }
 
@@ -198,22 +195,165 @@
     animation: entityFlash 1.15s ease;
   }
 
-  .tab-page-enter-active,
-  .tab-page-leave-active {
+  /* Tab page transitions (directional) */
+  .tab-page-forward-enter-active,
+  .tab-page-forward-leave-active,
+  .tab-page-back-enter-active,
+  .tab-page-back-leave-active {
     transition-property: opacity, transform;
-    transition-timing-function: cubic-bezier(.4, 0, .2, 1);
-    transition-duration: .15s;
+    transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
   }
 
-  .tab-page-enter-from {
-    opacity: 0;
-    transform: translateY(4px);
+  .tab-page-forward-enter-active,
+  .tab-page-back-enter-active {
+    transition-duration: 0.28s;
   }
 
-  .tab-page-leave-to {
-    opacity: 0;
-    transform: translateY(-4px);
+  .tab-page-forward-leave-active,
+  .tab-page-back-leave-active {
+    transition-duration: 0.18s;
   }
+
+  .tab-page-forward-enter-from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+
+  .tab-page-forward-leave-to {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+
+  .tab-page-back-enter-from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+
+  .tab-page-back-leave-to {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+
+  /* Soft crossfade (header desc, etc.) */
+  .fade-soft-enter-active,
+  .fade-soft-leave-active {
+    transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  .fade-soft-enter-from,
+  .fade-soft-leave-to {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+
+  /* Overlay / loading / login */
+  .overlay-fade-enter-active,
+  .overlay-fade-leave-active {
+    transition: opacity 0.28s ease;
+  }
+
+  .overlay-fade-enter-from,
+  .overlay-fade-leave-to {
+    opacity: 0;
+  }
+
+  .overlay-fade-enter-active .login-panel,
+  .overlay-fade-leave-active .login-panel {
+    transition: opacity 0.28s ease, transform 0.28s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  .overlay-fade-enter-from .login-panel,
+  .overlay-fade-leave-to .login-panel {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+
+  /* Modal shell */
+  .modal-fade-enter-active,
+  .modal-fade-leave-active {
+    transition: opacity 0.22s ease;
+  }
+
+  .modal-fade-enter-active .modal-panel,
+  .modal-fade-leave-active .modal-panel {
+    transition: opacity 0.22s ease, transform 0.28s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  .modal-fade-enter-from,
+  .modal-fade-leave-to {
+    opacity: 0;
+  }
+
+  .modal-fade-enter-from .modal-panel {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+
+  .modal-fade-leave-to .modal-panel {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-page-forward-enter-active,
+  .tab-page-forward-leave-active,
+  .tab-page-back-enter-active,
+  .tab-page-back-leave-active,
+  .fade-soft-enter-active,
+  .fade-soft-leave-active,
+  .overlay-fade-enter-active,
+  .overlay-fade-leave-active,
+  .overlay-fade-enter-active .login-panel,
+  .overlay-fade-leave-active .login-panel,
+  .modal-fade-enter-active,
+  .modal-fade-leave-active,
+  .modal-fade-enter-active .modal-panel,
+  .modal-fade-leave-active .modal-panel,
+  .toast-enter-active,
+  .toast-leave-active {
+    transition-duration: 0.01ms !important;
+  }
+
+  .tab-page-forward-enter-from,
+  .tab-page-forward-leave-to,
+  .tab-page-back-enter-from,
+  .tab-page-back-leave-to,
+  .fade-soft-enter-from,
+  .fade-soft-leave-to,
+  .overlay-fade-enter-from .login-panel,
+  .overlay-fade-leave-to .login-panel,
+  .modal-fade-enter-from .modal-panel,
+  .modal-fade-leave-to .modal-panel,
+  .toast-enter-from,
+  .toast-leave-to {
+    transform: none !important;
+  }
+
+  .entity-flash,
+  [class*="animate-"] {
+    animation: none !important;
+  }
+
+}
+
+/* OverlayScrollbars — match slate console chrome */
+.os-theme-moegate {
+  --os-size: 9px;
+  --os-padding-perpendicular: 3px;
+  --os-padding-axis: 3px;
+  --os-track-border-radius: 999px;
+  --os-handle-border-radius: 999px;
+  --os-handle-min-size: 28px;
+  --os-handle-perpendicular-size: 100%;
+  --os-handle-perpendicular-size-hover: 100%;
+  --os-handle-perpendicular-size-active: 100%;
+  --os-track-bg: transparent;
+  --os-track-bg-hover: rgba(15, 23, 42, 0.04);
+  --os-track-bg-active: rgba(15, 23, 42, 0.06);
+  --os-handle-bg: rgba(15, 23, 42, 0.22);
+  --os-handle-bg-hover: rgba(15, 23, 42, 0.36);
+  --os-handle-bg-active: rgba(15, 23, 42, 0.48);
 }
 
 @media (max-width: 768px) {

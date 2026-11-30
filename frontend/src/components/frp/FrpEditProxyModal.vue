@@ -5,7 +5,6 @@ import ModalFooterActions from '../ui/ModalFooterActions.vue';
 const props = defineProps({
   visible: { type: Boolean, default: false },
   pending: { type: Boolean, default: false },
-  inlineError: { type: String, default: '' },
   type: { type: String, default: 'tcp' },
   localPort: { type: String, default: '' },
   remotePort: { type: String, default: '' },
@@ -99,8 +98,6 @@ function updateField(field, event) {
           @input="updateField('domain', $event)"
         />
       </div>
-
-      <p v-if="inlineError" class="text-xs leading-5 text-rose-600">{{ inlineError }}</p>
     </div>
 
     <template #footer>

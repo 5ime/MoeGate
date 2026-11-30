@@ -1,0 +1,151 @@
+"""Compose SDK 编排：策略、volumes、depends_on 回归测试。"""
+import os
+
+import pytest
+
+from config import config
+from core.exceptions import ValidationError
+from services.container.compose_policy import (
+    collect_unsupported_compose_fields,
+    order_compose_services,
+    prepare_compose_services_policy,
+)
+from services.container.compose_volumes import resolve_compose_service_volumes
+from services.container.container_create import build_container_create_kwargs
+
+
+@pytest.fixture
+def allowed_base(tmp_path, monkeypatch):
+    base_dir = tmp_path / "containers"
+    project_dir = base_dir / "project"
+    data_dir = project_dir / "data"
+    data_dir.mkdir(parents=True)
+    (data_dir / "flag.txt").write_text("flag{test}", encoding="utf-8")
+    monkeypatch.setattr(config, "ALLOWED_BASE_DIR", str(base_dir))
+    monkeypatch.setattr(config, "DEBUG", True)
+    return base_dir, project_dir
+
+
+def test_shared_flag_warning_only_for_multi_service_missing_flag():
+    """仅多容器且未下发 FLAG 时给出提示，供日志与 API compose_warnings 复用。"""
+    from services.container.compose import _shared_flag_warning
+
+    services = {
+        "web": {"environment": ["FLAG=${FLAG}"]},
+        "db": {"environment": ["FLAG=${FLAG}"]},
+    }
+
+    assert _shared_flag_warning(services, {}, multi_service=True)
+    assert _shared_flag_warning(services, {"FLAG": "   "}, multi_service=True)
+    assert _shared_flag_warning(services, {"FLAG": "flag{x}"}, multi_service=True) is None
+    assert _shared_flag_warning(services, {}, multi_service=False) is None
+    # 没有任何 service 引用 ${FLAG} 时不提示（题目本来就不需要 flag）
+    assert _shared_flag_warning({"db": {"environment": {"A": "1"}}}, {}, multi_service=True) is None
+
+
+def test_collect_unsupported_compose_fields_ignores_implemented_fields():
+    warnings = collect_unsupported_compose_fields(
+        {
+            "web": {
+                "image": "nginx",
+                "volumes": ["./data:/data"],
+                "privileged": True,
+                "depends_on": ["db"],
+            }
+        }
+    )
+    assert warnings == []
+
+
+def test_collect_unsupported_compose_fields_flags_host_network():
+    warnings = collect_unsupported_compose_fields(
+        {"web": {"image": "nginx", "network_mode": "host"}}
+    )
+    assert len(warnings) == 1
+    assert "network_mode" in warnings[0]
+
+
+def test_prepare_compose_services_policy_error_on_unsupported(monkeypatch):
+    monkeypatch.setattr(config, "COMPOSE_UNSUPPORTED", "error")
+    monkeypatch.setattr(config, "COMPOSE_POLICY", "ctf")
+    warnings, error = prepare_compose_services_policy(
+        {"web": {"image": "nginx", "network_mode": "host"}}
+    )
+    assert warnings
+    assert error is not None
+    assert "network_mode" in error
+
+
+def test_prepare_compose_services_policy_warns_by_default(monkeypatch):
+    monkeypatch.setattr(config, "COMPOSE_UNSUPPORTED", "warn")
+    monkeypatch.setattr(config, "COMPOSE_POLICY", "ctf")
+    warnings, error = prepare_compose_services_policy(
+        {"web": {"image": "nginx", "healthcheck": {"test": ["CMD", "true"]}}}
+    )
+    assert warnings
+    assert error is None
+
+
+def test_order_compose_services_respects_depends_on():
+    services = {
+        "web": {"image": "nginx", "depends_on": ["db"]},
+        "db": {"image": "mysql:8"},
+    }
+    ordered = order_compose_services(services)
+    assert [name for name, _service in ordered] == ["db", "web"]
+
+
+def test_order_compose_services_rejects_cycle():
+    services = {
+        "a": {"depends_on": ["b"]},
+        "b": {"depends_on": ["a"]},
+    }
+    with pytest.raises(ValueError, match="循环依赖"):
+        order_compose_services(services)
+
+
+def test_resolve_compose_service_volumes_bind_mount(allowed_base):
+    _base_dir, project_dir = allowed_base
+    compose_path = str(project_dir / "docker-compose.yml")
+    service = {"volumes": ["./data:/mnt/data:ro"]}
+
+    resolved = resolve_compose_service_volumes(compose_path, "web", service)
+
+    host_path = os.path.realpath(str(project_dir / "data"))
+    assert host_path in resolved
+    assert resolved[host_path]["bind"] == "/mnt/data"
+    assert resolved[host_path]["mode"] == "ro"
+
+
+def test_resolve_compose_service_volumes_rejects_named_volume(allowed_base):
+    _base_dir, project_dir = allowed_base
+    compose_path = str(project_dir / "docker-compose.yml")
+    service = {"volumes": ["mydata:/var/lib/mysql"]}
+
+    with pytest.raises(ValidationError, match="named volume"):
+        resolve_compose_service_volumes(compose_path, "db", service)
+
+
+def test_resolve_compose_service_volumes_rejects_docker_sock(allowed_base):
+    _base_dir, project_dir = allowed_base
+    compose_path = str(project_dir / "docker-compose.yml")
+    service = {"volumes": ["/var/run/docker.sock:/var/run/docker.sock"]}
+
+    with pytest.raises(ValidationError, match="Docker Socket|禁止挂载"):
+        resolve_compose_service_volumes(compose_path, "evil", service)
+
+
+def test_build_container_create_kwargs_maps_privileged_and_caps():
+    kwargs = build_container_create_kwargs(
+        image="abc",
+        name="test",
+        ports={},
+        privileged=True,
+        cap_add=["NET_ADMIN"],
+        cap_drop=["ALL"],
+        volumes={"/host": {"bind": "/container", "mode": "rw"}},
+    )
+    assert kwargs["privileged"] is True
+    assert kwargs["cap_add"] == ["NET_ADMIN"]
+    assert kwargs["cap_drop"] == ["ALL"]
+    assert kwargs["volumes"] == {"/host": {"bind": "/container", "mode": "rw"}}

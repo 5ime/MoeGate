@@ -6,7 +6,6 @@ const props = defineProps({
   visible: { type: Boolean, default: false },
   pending: { type: Boolean, default: false },
   enabled: { type: Boolean, default: true },
-  inlineError: { type: String, default: '' },
   name: { type: String, default: '' },
   localPort: { type: String, default: '' },
   remotePort: { type: String, default: '' },
@@ -122,8 +121,6 @@ function updateField(field, event) {
             @input="updateField('domain', $event)"
           />
         </div>
-
-        <p v-if="inlineError" class="text-xs leading-5 text-rose-600">{{ inlineError }}</p>
       </div>
     </form>
 

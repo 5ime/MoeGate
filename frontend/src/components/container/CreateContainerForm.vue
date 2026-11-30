@@ -8,12 +8,10 @@ import CreateResourceLimitCard from './CreateResourceLimitCard.vue';
 
 const props = defineProps({
   form: { type: Object, required: true },
-  limitsLoading: { type: Boolean, default: false },
-  limitsSaving: { type: Boolean, default: false },
   validateEnvFormat: { type: Function, required: true },
 });
 
-const emit = defineEmits(['open-preferences', 'reset', 'submit']);
+const emit = defineEmits(['reset', 'submit']);
 </script>
 
 <template>
@@ -39,9 +37,6 @@ const emit = defineEmits(['open-preferences', 'reset', 'submit']);
 
     <CreateFormActions
       :form="form"
-      :limits-loading="limitsLoading"
-      :limits-saving="limitsSaving"
-      @open-preferences="$emit('open-preferences')"
       @reset="$emit('reset')"
     />
   </form>

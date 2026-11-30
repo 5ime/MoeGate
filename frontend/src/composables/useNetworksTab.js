@@ -1,4 +1,4 @@
-import { computed, inject, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import {
   createManagedNetwork,
@@ -8,7 +8,7 @@ import {
   useNetworksStore,
 } from '../stores/networksStore';
 import { useUiStore } from '../stores/uiStore';
-import { formatKeyValueLines, parseKeyValueLines, useConfirmAction, useFlashEffect, useInlineError } from './index';
+import { formatKeyValueLines, parseKeyValueLines, useConfirmAction, useFlashEffect } from './index';
 
 function createEmptyForm() {
   return {
@@ -33,17 +33,14 @@ export function useNetworksTab() {
   const saving = ref(false);
   const actionPending = ref(false);
   const detailLoading = ref(false);
-  const networkingSettingsOpening = ref(false);
   const search = ref('');
   const usageFilter = ref('all');
   const formModal = ref({ open: false, mode: 'create', networkId: '', originalName: '' });
   const detailModal = ref({ open: false, title: '', data: null });
   const form = ref(createEmptyForm());
-  const openNetworkingPreferences = inject('openNetworkingPreferences', null);
 
   const { confirmModal, requestConfirm, onConfirm, onCancelConfirm } = useConfirmAction();
   const { flash, isFlashing } = useFlashEffect();
-  const { errorText, setError, clearError, matchesKey } = useInlineError();
 
   const filterOptions = [
     { value: 'all', label: '全部' },
@@ -122,13 +119,11 @@ export function useNetworksTab() {
   }
 
   function openCreateModal() {
-    clearError();
     formModal.value = { open: true, mode: 'create', networkId: '', originalName: '' };
     resetForm();
   }
 
   function openEditModal(network) {
-    clearError();
     formModal.value = {
       open: true,
       mode: 'edit',
@@ -168,26 +163,8 @@ export function useNetworksTab() {
     }
   }
 
-  async function openNetworkingSettings() {
-    if (networkingSettingsOpening.value) return;
-    if (typeof openNetworkingPreferences !== 'function') {
-      uiStore.showMessage('Compose 网络池入口不可用', 'error');
-      return;
-    }
-
-    networkingSettingsOpening.value = true;
-    try {
-      await openNetworkingPreferences();
-    } catch (error) {
-      uiStore.showMessage(error.message || '打开 Compose 网络池失败', 'error');
-    } finally {
-      networkingSettingsOpening.value = false;
-    }
-  }
-
   async function submitForm() {
     try {
-      clearError();
       saving.value = true;
       const payload = buildPayload();
       let result;
@@ -201,7 +178,6 @@ export function useNetworksTab() {
       uiStore.showMessage(result?.msg || (formModal.value.mode === 'edit' ? '网络更新成功' : '网络创建成功'), 'success');
       closeFormModal();
     } catch (error) {
-      setError('form', error.message || '网络保存失败');
       uiStore.showMessage(error.message || '网络保存失败', 'error');
     } finally {
       saving.value = false;
@@ -210,7 +186,6 @@ export function useNetworksTab() {
 
   async function openDetail(network) {
     try {
-      clearError();
       detailLoading.value = true;
       detailModal.value = { open: true, title: '网络详情', data: null };
       const data = await loadManagedNetworkDetail(network.id || network.name);
@@ -218,7 +193,6 @@ export function useNetworksTab() {
       flash('network', network.id || network.name);
     } catch (error) {
       closeDetailModal();
-      setError(`network:${network.id || network.name}`, error.message || '加载网络详情失败');
       uiStore.showMessage(error.message || '加载网络详情失败', 'error');
     } finally {
       detailLoading.value = false;
@@ -231,13 +205,11 @@ export function useNetworksTab() {
       `确定要删除网络 ${network.name} 吗？该操作不可撤销。`,
       async () => {
         try {
-          clearError();
           actionPending.value = true;
           const result = await deleteManagedNetwork(network.id || network.name);
           await refresh();
           uiStore.showMessage(result?.msg || '网络删除成功', 'success');
         } catch (error) {
-          setError(`network:${network.id || network.name}`, error.message || '网络删除失败');
           uiStore.showMessage(error.message || '网络删除失败', 'error');
         } finally {
           actionPending.value = false;
@@ -272,7 +244,6 @@ export function useNetworksTab() {
     saving,
     actionPending,
     detailLoading,
-    networkingSettingsOpening,
     search,
     usageFilter,
     formModal,
@@ -283,8 +254,6 @@ export function useNetworksTab() {
     onConfirm,
     onCancelConfirm,
     isFlashing,
-    errorText,
-    matchesKey,
     networks,
     networksState,
     validateLabelFormat,
@@ -293,7 +262,6 @@ export function useNetworksTab() {
     closeFormModal,
     closeDetailModal,
     refresh,
-    openNetworkingSettings,
     submitForm,
     openDetail,
     confirmDelete,
