@@ -18,7 +18,7 @@
 
 ```bash
 pip install -r requirements.txt
-cp .env.example .env   # 编辑 .env
+cp env.example .env   # 编辑 .env
 python app.py
 ```
 
@@ -27,9 +27,8 @@ python app.py
 ## Docker 部署（推荐）
 
 ```bash
-cp .env.example .env
-
-# 编辑 .env：ALLOWED_BASE_DIR 为容器内绝对路径；API_KEY 可留空（首次启动自动生成并打印）
+cp env.example .env
+# 编辑 .env：至少设置 API_KEY；ALLOWED_BASE_DIR 为容器内绝对路径
 
 docker compose up -d --build
 ```
@@ -49,7 +48,6 @@ docker compose up -d --build
 默认 `docker-compose.yml` 使用 Docker 命名卷。若希望数据落在宿主机固定路径：
 
 ```yaml
-
 # docker-compose.override.yml
 services:
   moegate:
@@ -65,58 +63,49 @@ services:
 
 - **创建时**：写入 Docker labels（`moegate.expires_at`、`moegate.renew_count`）
 - **续期后**：labels 不可变，变更写入进程内缓存，并持久化到 `ALLOWED_BASE_DIR/.moegate/lifecycle.json`
-- **进程重启**：reconcile 从 JSON 重建到期调度；容器删除时清理对应记录
+- **进程重启**：reconcile 从 JSON 恢复定时器；容器删除时清理对应记录
 
 裸机部署时该文件位于 `ALLOWED_BASE_DIR` 下；Docker 部署时在 `moegate-data` 卷内（通常为 `/data/containers/.moegate/lifecycle.json`）。
 
-### 运行态设置持久化
+### 运行态设置共享（可选，多 worker）
 
-默认 `RUNTIME_STORE_PERSIST=true`：面板 / 运行态 API 的修改会写入 `ALLOWED_BASE_DIR/.moegate/runtime_settings.json`：
+默认运行态 API 修改仅写入进程内 `config`。若必须使用 `gunicorn -w 2+`，可设置 `RUNTIME_STORE_PERSIST=true`：
 
-- **进程重启**时 `create_app()` 从该文件恢复（优先级高于启动时 `.env` 中的同名字段）
-- 设为 `false` 则仅当前进程内存生效，重启回滚为 `.env`
+- 运行态字段写入 `ALLOWED_BASE_DIR/.moegate/runtime_settings.json`
+- 各 worker 在读取前自动同步文件变更
+- **进程重启**时 `create_app()` 会将文件重置为环境变量启动值（与 `.env` 行为一致，不写回 `.env`）
 
-只有**设置项**走这个文件；限流计数、一次性登录票、端口预留、会话吊销 epoch、销毁任务状态都是进程内状态，多 worker 之间不会同步。启动时若检测到多 worker 会打 warning。
+单 worker 部署无需开启；容器缓存、限流、销毁任务等仍为进程内状态，多实例问题见下文。
 
 ### 生产 gunicorn 命令（裸机）
 
-MoeGate 使用内存状态与进程内调度，**只能单 worker**。线程数决定能同时处理多少请求，而每条 SSE（日志跟随/镜像拉取）在 `gthread` 下会独占一个线程，所以默认给到 32 个线程：
+MoeGate 使用内存状态与进程内定时器，**建议单 worker**：
 
 ```bash
-gunicorn -w 1 -k gthread --threads 32 -b 0.0.0.0:8080 --timeout 120 app:app
+gunicorn -w 1 -k gthread --threads 8 -b 0.0.0.0:8080 --timeout 120 app:app
 ```
-
-SSE 并发另有硬上限 `SSE_MAX_CONCURRENT_STREAMS`（默认 8），超出直接返回 429 + `Retry-After`，避免少量跟随把线程池占满、连登录都排不上。按实际人数调整线程数与这个上限，保持「线程数 > 流上限 + 10」左右。
 
 ## 配置说明
 
-完整配置见根目录 `.env.example`，以下为必填项和常用项：
+完整配置见根目录 `env.example`，以下为必填项和常用项：
 
 | 变量 | 必填 | 说明 |
 |------|------|------|
-| `API_KEY` | 建议 | API 密钥。未设置或仍为占位值时，首次启动随机生成并打印到终端，持久化到 `ALLOWED_BASE_DIR/.moegate/credentials.json`（生产须 ≥32 字符） |
-| `API_SESSION_SECRET` | 建议（Cookie 登录） | Session 签名密钥；未设置时与 `API_KEY` 一并自动生成，且保证不同 |
+| `API_KEY` | **是** | API 密钥，不可用默认占位值（生产须 ≥32 字符；请安全随机生成） |
+| `API_SESSION_SECRET` | **是**（Cookie 登录） | Session 签名密钥，必须与 `API_KEY` 不同（生产须 ≥32 字符） |
 | `ALLOWED_BASE_DIR` | **是** | Dockerfile/Compose 构建路径白名单根目录；Docker 部署时为容器内绝对路径 |
 | `API_PORT` | | 监听端口（默认 `8080`；Docker 映射 `${API_PORT:-8080}:8080`） |
 | `ENABLE_WEBUI` | | 是否托管 WebUI（默认 `True`） |
 | `WEBUI_BASIC_AUTH_USER` / `WEBUI_BASIC_AUTH_PASSWORD` | | 两者均配置时，WebUI 启用 Basic 认证 |
 | `SHUTDOWN_DESTROY_CONTAINERS` | | 进程退出时是否销毁受管容器（默认 `false`） |
-| `SSE_MAX_CONCURRENT_STREAMS` | | 同时允许的流式连接数（默认 `8`），超出返回 429 |
-| `ALERT_EVENT_NOTIFICATIONS` | | 容器创建/销毁与磁盘阈值是否推送 Webhook（默认 `true`） |
-| `ALERT_DISK_PERCENT` | | 磁盘占用告警阈值（默认 `85`，`0` 关闭巡检） |
 | `EXPIRE_RECONCILE_INTERVAL_SEC` | | 容器到期扫描间隔（默认 `60`） |
 | `MAX_RENEW_TIMES` | | 单容器最大续期次数（默认 `3`） |
 | `ENABLE_SHARED_QUOTA` | | 多实例共享数据目录时协调容器名额（默认 `true`） |
-| `RUNTIME_STORE_PERSIST` | | 运行态设置落盘并跨重启恢复（默认 `true`） |
-| `API_ALLOWED_IPS` | | API 调用方 IP/CIDR 白名单（逗号分隔；空=不限制） |
+| `RUNTIME_STORE_PERSIST` | | 多 worker 时运行态设置写入 JSON 共享（默认 `false`） |
 | `LOCK_RUNTIME_QUOTA_TO_BOOT` | | 禁止运行态 API 抬高 `MAX_CONTAINERS` / `MAX_RENEW_TIMES`（默认 `true`） |
 | `ENABLE_PUBLIC_METRICS` | | 注册 `/metrics` 端点（须配合 `METRICS_TOKEN`；生产模式启用时 token 必填） |
 | `METRICS_TOKEN` | 启用 `/metrics` 时 **是** | 抓取 `/metrics` 时须在请求头携带 `X-Metrics-Token`（不支持 query token；未配置 token 时返回 401） |
 | `IMAGE_SOURCE` | | 全局镜像前缀，拉取镜像时自动拼接 |
-| `IMAGE_PULL_TIMEOUT_SEC` | | 镜像自动拉取的总时长上限（默认 `300`）；仓库不可达时不再无限挂起 |
-| `MOEGATE_NODE_SECRET` | | 调用者身份签名密钥；留空则不按归属隔离（见 [identity.md](identity.md)） |
-| `MOEGATE_REQUIRE_IDENTITY` | | 拒绝未签名的 API Key 直调（默认 `true`；WebUI 会话始终按管理员放行） |
-| `MOEGATE_ENFORCE_OWNERSHIP` | | 按归属过滤容器（默认 `true`；置 `false` 只记录身份、不隔离） |
 | `MAX_CONTAINERS` | | 最大同时运行容器数（默认 `30`） |
 | `MAX_TIME` | | 容器最大运行时长，秒（默认 `3600`） |
 | `MIN_PORT` / `MAX_PORT` | | 端口映射范围（默认 `20000`-`30000`；须满足 `MAX_PORT - MIN_PORT >= MAX_CONTAINERS`） |
@@ -135,14 +124,14 @@ SSE 并发另有硬上限 `SSE_MAX_CONCURRENT_STREAMS`（默认 8），超出直
 | `COMPOSE_MANAGED_SUBNET_PREFIX` | | Compose 子网前缀长度（默认 `24`） |
 | `COMPOSE_POLICY` | | Compose 启动策略：`ctf`（默认）或 `strict` |
 | `COMPOSE_UNSUPPORTED` | | 永久不支持字段：`warn`（默认）或 `error` |
-| `ALERT_WEBHOOK_URL` / `ALERT_WEBHOOK_TIMEOUT` | | 告警 Webhook；配置后容器创建/销毁与磁盘阈值会自动推送，也可用 `POST /api/v1/alerts/test` 手动验证 |
+| `ALERT_WEBHOOK_URL` / `ALERT_WEBHOOK_TIMEOUT` | | 告警 Webhook（当前仅 `POST /api/v1/alerts/test` 手动触发） |
 | `TRUST_PROXY_HEADERS` / `TRUSTED_PROXY_IPS` | | 反向代理真实 IP（生产启用前者时后者必填） |
 | `CORS_ALLOWED_ORIGINS` | | 浏览器跨域白名单（逗号分隔） |
 | `RATE_LIMIT_PER_MIN` / `AUTH_FAILURE_LIMIT_PER_MIN` | | IP 限流与认证失败封禁（默认 `60` / `10`） |
 | `TRAFFIC_CAPTURE_QUOTA_MB` | | 单个靶机/service 的 pcap 总量上限（默认 `1024`，`0` 不限制） |
 | `AUDIT_LOG_FILE` | | 审计日志独立落盘（可选）；所在目录必须对容器内 `moegate` 用户可写 |
 
-完整列表与 Session/CSRF/SSE/日志等变量见根目录 `.env.example`。
+完整列表与 Session/CSRF/SSE/日志等变量见根目录 `env.example`。
 
 ## 探活与监控
 
@@ -199,7 +188,7 @@ MoeGate 的容器缓存、限流、销毁任务状态均为**单进程内存**�
 - 限流失效
 - 销毁任务状态不可共享
 
-**容器名额**：默认启用 `ENABLE_SHARED_QUOTA=true`，在共享 `ALLOWED_BASE_DIR` 卷时通过 `.moegate/quota_reservations.json` 与文件锁协调预留，可缓解多副本超额创建；到期调度与缓存仍不跨进程共享。
+**容器名额**：默认启用 `ENABLE_SHARED_QUOTA=true`，在共享 `ALLOWED_BASE_DIR` 卷时通过 `.moegate/quota_reservations.json` 与文件锁协调预留，可缓解多副本超额创建；定时器与缓存仍不跨进程共享。
 
 生产环境请使用 **单实例 + 单 worker**，或接受上述限制并在文档中明确。
 
@@ -207,12 +196,9 @@ MoeGate 的容器缓存、限流、销毁任务状态均为**单进程内存**�
 
 默认后端托管 `static/` 下的构建产物。构建时会写入 `static/.moegate-build.json`（版本与构建时间）；启动时若缺失该文件会记录 warning。
 
-构建阶段同时生成 `.br` / `.gz` 预压缩文件：后端按 `Accept-Encoding` 直接下发压缩产物（不在请求线程里压缩），并给 `assets/` 下带 hash 的文件加 `Cache-Control: immutable`，入口 `index.html` 保持 `no-cache`。反向代理若再压一次会白费 CPU，建议对 `text/javascript`、`text/css` 关闭 gzip（`gzip off`）或直接透传。
-
 如需热更新开发：
 
 ```bash
-
 # 1. 后端：.env 中设置 ENABLE_WEBUI=False，然后
 python app.py
 
@@ -226,7 +212,6 @@ Vite 已配置代理，开发模式下 `/api` 请求会自动转发到后端。
 
 ```bash
 cd frontend && npm run build
-
 # 输出到 static/，并生成 .moegate-build.json；Flask 自动托管
 ```
 
@@ -242,23 +227,6 @@ cd frontend && npm ci && npm run build
 
 创建容器时可通过请求头 `X-User-Id` 或 `X-Operator-Id` 传递操作者标识，写入容器 label `moegate.created_by` 便于追溯。
 
-## 测试与静态检查
-
-```bash
-pip install -r requirements-dev.txt
-
-pytest -q                                  # 后端全量
-pytest -q --cov --cov-report=term-missing  # 覆盖率
-ruff check app.py config core infra middleware routes services utils tests
-
-cd frontend && npm test                    # 前端纯函数测试
-cd frontend && npm run build               # 同时校验模板可编译
-```
-
-测试自带最小运行环境（`tests/conftest.py`），不需要准备 `.env`，也不会写入真实的 `ALLOWED_BASE_DIR`。
-
-CI（`.github/workflows/ci.yml`）会依次执行：前端测试 + 构建、后端 ruff + pytest、pip-audit + bandit、Docker 构建与接口冒烟。提交前本地跑一遍上述命令即可覆盖大部分失败原因。
-
 ## Compose 启动策略
 
 | 能力 | `ctf`（默认） | `strict` |
@@ -268,7 +236,7 @@ CI（`.github/workflows/ci.yml`）会依次执行：前端测试 + 构建、后�
 | `network_mode` / `ipc` / `pid: host` | **不支持**（SDK 不实现；默认 warn，见 `COMPOSE_UNSUPPORTED`） | 策略层额外拒绝 |
 | Docker Socket、`/etc` 等敏感 bind mount | **始终拒绝**（与策略无关） | 始终拒绝 |
 
-环境变量：`COMPOSE_POLICY=strict`（见 `.env.example`）。完整字段说明见 [compose.md](compose.md) 与 [SECURITY.md](SECURITY.md)。
+环境变量：`COMPOSE_POLICY=strict`（见 `env.example`）。完整字段说明见 [compose.md](compose.md) 与 [SECURITY.md](SECURITY.md)。
 
 ## FRP 穿透
 

@@ -5,7 +5,6 @@ MoeGate 可在容器创建后自动向 frpc 注册代理，删除容器时自动
 ## 1. 部署 frps
 
 ```toml
-
 # frps.toml
 bindPort = 7000
 bindAddr = "0.0.0.0"
@@ -35,7 +34,6 @@ to = "frps.log"
 frpc 需启用 `webServer`，供 MoeGate 调用管理 API：
 
 ```toml
-
 # frpc.toml
 serverAddr = "frps.example.com"
 serverPort = 7000
@@ -108,7 +106,7 @@ FRP_VHOST_HTTP_PORT=80
 3. 多 service / 多端口场景下，FRP 配置会**批量写入** frpc，减少竞态
 4. 无端口映射的内部 service（如纯 DB）会自动跳过 FRP 注册
 5. 容器删除时，对应代理自动清理（含同一容器的多端口代理）
-6. 也可通过 [FRP API](api-frp.md) 手动管理代理
+6. 也可通过 [FRP API](api.md#frp) 手动管理代理
 
 ### 运行态 API 可写字段（`PUT /api/v1/frp/settings`）
 
@@ -121,4 +119,4 @@ FRP_VHOST_HTTP_PORT=80
 
 `FRP_LOCAL_IP` **不在**运行态 API 中，仅 `.env` / 启动环境变量生效。
 
-完整环境变量说明见 [deploy.md](deploy.md) 与根目录 `.env.example`。
+完整环境变量说明见 [deploy.md](deploy.md) 与根目录 `env.example`。

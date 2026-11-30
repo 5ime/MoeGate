@@ -259,6 +259,70 @@ def test_capture_index_recovery_ignores_unknown_names(monkeypatch):
     assert tap._recover_capture_key(client, "moectf_dedecms") is None
 
 
+def test_lifecycle_store_survives_corrupt_file(tmp_path):
+    """半截文件（断电典型产物）不该让所有容器丢掉到期时间。"""
+    import json
+
+    from utils.lifecycle_store import LifecycleStore
+
+    base = tmp_path
+    (base / ".moegate").mkdir()
+    (base / ".moegate" / "lifecycle.json").write_text('{"c1": {"expires_at": 1', encoding="utf-8")
+
+    store = LifecycleStore(str(base))
+    assert store.get("c1") is None  # 读不出来就当作没有，而不是抛异常
+
+    store.upsert("c2", expires_at=123)
+    assert store.get("c2") == {"expires_at": 123}
+    assert json.loads((base / ".moegate" / "lifecycle.json").read_text(encoding="utf-8"))["c2"]["expires_at"] == 123
+
+
+def test_atomic_json_leaves_no_temp_files(tmp_path):
+    from utils.atomic_json import write_json_atomic
+
+    target = tmp_path / "sub" / "state.json"
+    write_json_atomic(str(target), {"a": 1})
+    write_json_atomic(str(target), {"a": 2})
+
+    assert [p.name for p in (tmp_path / "sub").iterdir()] == ["state.json"]
+    assert '"a": 2' in target.read_text(encoding="utf-8")
+
+
+def test_capture_index_is_recovered_from_directory_name(monkeypatch):
+    """captures.json 丢了之后，按目录名（= 容器/项目 UUID）反查归属。"""
+    from unittest.mock import MagicMock
+
+    from services.container import tap
+
+    container = MagicMock()
+    container.id = "11111111-2222-4333-8444-555555555555"
+    container.name = "11111111-2222-4333-8444-555555555555"
+    container.attrs = {"Config": {"Labels": {"moegate.managed": "true"}}}
+
+    client = MagicMock()
+    client.containers.get.side_effect = Exception("not found")
+    client.containers.list.return_value = [container]
+
+    recorded = []
+    store = MagicMock()
+    store.record.side_effect = lambda *args: recorded.append(args)
+    monkeypatch.setattr(tap, "get_capture_store", lambda: store)
+
+    key = tap._recover_capture_key(client, str(container.id))
+    assert key == str(container.id)
+    assert recorded and recorded[0][0] == container.id
+
+
+def test_capture_index_recovery_ignores_unknown_names(monkeypatch):
+    from unittest.mock import MagicMock
+
+    from services.container import tap
+
+    client = MagicMock()
+    monkeypatch.setattr(tap, "get_capture_store", lambda: MagicMock())
+    assert tap._recover_capture_key(client, "moectf_dedecms") is None
+
+
 def test_dockerfile_lint_flags_escaped_sed_separator(tmp_path):
     from utils.dockerfile_lint import check_dockerfile
 
@@ -323,6 +387,115 @@ class MemoryMock:
 
     def __init__(self):
         self.__dict__["attrs"] = {}
+
+
+def test_dockerfile_lint_flags_escaped_sed_separator(tmp_path):
+    from utils.dockerfile_lint import check_dockerfile
+
+    bad = tmp_path / "Dockerfile"
+    bad.write_text("FROM alpine\nRUN sed -i 's\\|a\\|b\\|g' /etc/x\n", encoding="utf-8")
+    assert any("sed" in item.message for item in check_dockerfile(str(bad)))
+
+    ok = tmp_path / "Dockerfile.ok"
+    ok.write_text("FROM alpine\nRUN sed -i 's#a#b#g' /etc/x\n", encoding="utf-8")
+    assert check_dockerfile(str(ok)) == []
+
+
+def test_dockerfile_lint_flags_entrypoint_without_exec_bit(tmp_path):
+    from utils.dockerfile_lint import check_dockerfile
+
+    dockerfile = tmp_path / "Dockerfile"
+    dockerfile.write_text(
+        "FROM php\nCOPY ./s/docker-entrypoint.sh /docker-entrypoint.sh\n"
+        "ENTRYPOINT [ \"/docker-entrypoint.sh\" ]\n",
+        encoding="utf-8",
+    )
+    warnings = check_dockerfile(str(dockerfile))
+    assert any("chmod" in item.message for item in warnings)
+
+
+def test_unhealthy_container_raises_alert(monkeypatch):
+    from utils import container_manager, notify
+
+    sent = []
+    monkeypatch.setattr(notify, "notify_container_unhealthy", lambda *a, **k: sent.append((a, k)))
+
+    container = MemoryMock()
+    container.id = "c1"
+    container.name = "c1"
+    container.attrs = {
+        "State": {"Status": "exited", "ExitCode": 137},
+        "Config": {"Labels": {"moegate.owner": "moectf/alice"}},
+    }
+    container_manager._report_unhealthy(container)
+
+    assert sent and sent[0][0][0] == "c1"
+    assert sent[0][1]["exit_code"] == 137
+    assert sent[0][1]["owner"] == "moectf/alice"
+
+
+def test_healthy_container_is_quiet(monkeypatch):
+    from utils import container_manager, notify
+
+    sent = []
+    monkeypatch.setattr(notify, "notify_container_unhealthy", lambda *a, **k: sent.append(a))
+
+    container = MemoryMock()
+    container.id = "c1"
+    container.name = "c1"
+    container.attrs = {"State": {"Status": "running", "Health": {"Status": "healthy"}}}
+    container_manager._report_unhealthy(container)
+    assert sent == []
+
+
+class MemoryMock:
+    """轻量替身：只保留 __dict__，避免 MagicMock 的 attrs 自动造属性。"""
+
+    def __init__(self):
+        self.__dict__["attrs"] = {}
+
+
+def test_allowed_base_dir_keeps_posix_absolute_path(monkeypatch):
+    """Windows 上 `os.path.isabs('/live/base')` 是 False，旧逻辑会拼成 `<src>/E:/...`。
+
+    容器内跑 docker-compose 时必然踩到：compose 会把 `/live` 转成 `E:/.../live`
+    再作为 ALLOWED_BASE_DIR 传进来，节点随即对所有路径校验失败。
+    """
+    from config.settings import _is_absolute_base_dir
+
+    assert _is_absolute_base_dir("/live/base")
+    assert _is_absolute_base_dir("/data/containers")
+    assert _is_absolute_base_dir("C://data//containers")
+    assert _is_absolute_base_dir("C:/data/containers")
+    assert not _is_absolute_base_dir("containers")
+    assert not _is_absolute_base_dir("./containers")
+
+
+def test_capture_status_rejects_foreign_container(monkeypatch):
+    from unittest.mock import MagicMock
+
+    from flask import Flask, g
+
+    from config import config
+    from middleware import identity as id_mod
+    from services.container import tap
+
+    monkeypatch.setattr(config, "MOEGATE_NODE_SECRET", "Nq8vLc3Ht7Ry2Wm9ZfK4Pd1Xb6Js5Ag0")
+    monkeypatch.setattr(config, "MOEGATE_ENFORCE_OWNERSHIP", True)
+
+    other = MagicMock()
+    other.id = "c2"
+    other.attrs = {"Config": {"Labels": {"moegate.managed": "true", "moegate.owner": "moectf/bob"}}}
+    client = MagicMock()
+    client.containers.get.return_value = other
+    monkeypatch.setattr(tap, "ensure_client", lambda: client)
+
+    app = Flask(__name__)
+    with app.test_request_context():
+        g.identity = id_mod.Identity(user="alice", realm="moectf")
+        with pytest.raises(Exception) as exc:
+            tap.get_capture_status("c2")
+    assert getattr(exc.value, "code", None) == 404
 
 
 def test_allowed_base_dir_keeps_posix_absolute_path(monkeypatch):

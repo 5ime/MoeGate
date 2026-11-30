@@ -27,7 +27,8 @@ services:
 - **模式 2**：`env` 仅注入各 service 在 `environment` / `command` 中实际引用的 `${VAR}`，避免其它服务的变量泄漏
 - **模式 3**：下发的 `FLAG` 注入所有 service，且**优先于 compose 中写死的同名值**；未下发（含空值）时引用 `${FLAG}` 的 service 各自生成 `flag{uuid}`，并记录 warning、同时出现在 API 响应 `data[].compose_warnings` 中提示平台无法校验
 - 被引用但未赋值的变量会自动生成 `flag{uuid}` 格式的唯一值
-- 需要「多容器、每容器各自不同 flag」时，用不同的自定义变量名（`${WEB_FLAG}` / `${DB_FLAG}`）各自下发，即模式 2；MoeGate 不会凭空生成平台无法校验的 flag
+- 需要「多容器、每容器各自不同 flag」时，用不同的自定义变量名（`${WEB_FLAG}` / `${DB_FLAG}`）各自下发，
+  即模式 2；MoeGate 不会凭空生成平台无法校验的 flag
 
 ## 自定义变量名（模式 2）
 
@@ -41,7 +42,8 @@ curl -s -X POST http://localhost:8080/api/v1/containers \
 
 ## 多容器单 FLAG（模式 3，默认）
 
-多容器协同题目最常见的形态：平台只下发一个 flag，入口容器与内网服务必须拿到**同一个**值，否则平台校验必然失败。
+多容器协同题目最常见的形态：平台只下发一个 flag，入口容器与内网服务必须拿到**同一个**值，
+否则平台校验必然失败。
 
 ```yaml
 services:
@@ -63,7 +65,8 @@ curl -s -X POST http://localhost:8080/api/v1/containers \
   -d '{"path": "/var/containers/ssrf/docker", "max_time": 3600, "env": {"FLAG": "flag{xxx}"}}'
 ```
 
-两个 service 都会拿到 `flag{xxx}`。即使某个 service 没写 `${FLAG}`，下发值同样会注入，无需在 compose 中逐个声明；compose 里写死的占位 flag（如 `FLAG: "flag{test}"`）会被下发值覆盖。
+两个 service 都会拿到 `flag{xxx}`。即使某个 service 没写 `${FLAG}`，下发值同样会注入，
+无需在 compose 中逐个声明；compose 里写死的占位 flag（如 `FLAG: "flag{test}"`）会被下发值覆盖。
 
 ## MoeGate Compose SDK 子集
 
@@ -74,7 +77,7 @@ MoeGate 通过 **Docker SDK 直接创建容器**（非 `docker compose` CLI）�
 | 字段 | 说明 |
 |------|------|
 | `image` / `build` | 镜像拉取或 Dockerfile 构建（build context 受路径白名单约束） |
-| `ports` | 宿主机端口由 MoeGate 自动分配（落在 `MIN_PORT`– `MAX_PORT`）；YAML 中勿写固定 host port |
+| `ports` | 宿主机端口由 MoeGate 自动分配（落在 `MIN_PORT`–`MAX_PORT`）；YAML 中勿写固定 host port |
 | `command` | 启动命令，支持 `${VAR}` 替换 |
 | `environment` | 环境变量，支持 `${VAR}` 替换与全局 `env` 合并 |
 | `networks` | 受管 Compose 网络与子网分配；`external: true` 只允许引用本平台创建的网络 |
@@ -84,7 +87,9 @@ MoeGate 通过 **Docker SDK 直接创建容器**（非 `docker compose` CLI）�
 | `depends_on` | 仅决定**启动顺序**，不等待 healthcheck |
 | API `resource_limits` | 内存/CPU 限制（映射到容器创建参数）；单容器上限 64G / 64 核 |
 
-> **服务名互访**：MoeGate 会把每个 service 名注册为所在网络的别名（含 `networks` 中声明的额外网络），因此 `web` 内可以直接 `curl http://api:8080`、`api` 内可以访问 `http://db:3306`，与 `docker compose` 行为一致。仍建议 compose 显式声明 `networks:`，否则容器落在默认 bridge 上，服务名解析与内部流量取证都不可靠。
+> **服务名互访**：MoeGate 会把每个 service 名注册为所在网络的别名（含 `networks` 中声明的额外网络），
+> 因此 `web` 内可以直接 `curl http://api:8080`、`api` 内可以访问 `http://db:3306`，与 `docker compose` 行为一致。
+> 仍建议 compose 显式声明 `networks:`，否则容器落在默认 bridge 上，服务名解析与内部流量取证都不可靠。
 
 ### 永久不支持的字段
 
@@ -102,7 +107,8 @@ MoeGate 通过 **Docker SDK 直接创建容器**（非 `docker compose` CLI）�
 
 **named volume**（如 `mydata:/var/lib/mysql`）不受支持，请改用 bind mount。
 
-`networks` 中的 `external: true` 会被校验：目标网络必须带 `moegate.managed=true` 标签（即由 MoeGate 创建），否则拒绝启动——避免靶机被接进宿主机上任意既有网络。
+`networks` 中的 `external: true` 会被校验：目标网络必须带 `moegate.managed=true` 标签（即由 MoeGate 创建），
+否则拒绝启动——避免靶机被接进宿主机上任意既有网络。
 
 ### 配置项
 
@@ -115,4 +121,4 @@ MoeGate 通过 **Docker SDK 直接创建容器**（非 `docker compose` CLI）�
 
 ## 相关 API
 
-创建容器时通过 `env` 字段传参，详见 [api-create.md](api-create.md)。
+创建容器时通过 `env` 字段传参，详见 [api.md](api.md#创建参数)。

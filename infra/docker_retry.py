@@ -9,7 +9,7 @@ Docker daemon 抖动、socket 半开、daemon 重启期间的 500/503 都属于"
 import logging
 import random
 import time
-from typing import Callable, Optional, TypeVar
+from typing import Any, Callable, Optional, TypeVar
 
 import docker
 
