@@ -245,8 +245,10 @@ class AppConfig:
     # 告警 Webhook
     ALERT_WEBHOOK_URL: Optional[str] = os.getenv("ALERT_WEBHOOK_URL")
     ALERT_WEBHOOK_TIMEOUT: int = _get_int_env("ALERT_WEBHOOK_TIMEOUT", 5)
-    # 容器创建/销毁等业务事件是否也推送（关闭后只剩 /alerts/test 手动测试）
+    # 异常/风险告警是否推送（靶机 unhealthy、磁盘超阈值；关闭后只剩 /alerts/test）
     ALERT_EVENT_NOTIFICATIONS: bool = _get_bool_env("ALERT_EVENT_NOTIFICATIONS", True)
+    # 容器创建/销毁是否推送（默认关闭，避免正常开靶刷屏）
+    ALERT_LIFECYCLE_NOTIFICATIONS: bool = _get_bool_env("ALERT_LIFECYCLE_NOTIFICATIONS", False)
     # 磁盘占用阈值，0 表示关闭巡检
     ALERT_DISK_PERCENT: int = _get_int_env("ALERT_DISK_PERCENT", 85)
     ALERT_DISK_WATCH_INTERVAL_SEC: int = _get_int_env("ALERT_DISK_WATCH_INTERVAL_SEC", 300)

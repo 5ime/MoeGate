@@ -1,7 +1,6 @@
-"""业务事件通知：把容器生命周期与容量风险主动推到告警 Webhook。
+"""业务事件通知：默认推异常/风险；创建销毁需 ALERT_LIFECYCLE_NOTIFICATIONS。
 
-请求线程只负责入队，真正的 HTTP 发送在后台单线程里做——webhook 慢或挂掉
-不能拖住创建/删除接口。同一类事件可按 key 做冷却，避免批量操作把群刷爆。
+请求线程只入队，HTTP 在后台发送；同类事件可按 key 冷却。
 """
 
 from __future__ import annotations
@@ -27,10 +26,14 @@ _watch_lock = threading.Lock()
 _watch_started = False
 
 
-def _enabled() -> bool:
+def _alerts_enabled() -> bool:
     return bool(getattr(config, "ALERT_WEBHOOK_URL", None)) and bool(
         getattr(config, "ALERT_EVENT_NOTIFICATIONS", True)
     )
+
+
+def _lifecycle_enabled() -> bool:
+    return _alerts_enabled() and bool(getattr(config, "ALERT_LIFECYCLE_NOTIFICATIONS", False))
 
 
 def _worker() -> None:
@@ -78,8 +81,8 @@ def notify(
     cooldown_seconds: int = 0,
     include_snapshot: bool = False,
 ) -> bool:
-    """异步投递一条通知；未配置 webhook 或队列满时返回 False。"""
-    if not _enabled():
+    """异步投递通知；未配置 webhook / 开关关闭 / 队列满时返回 False。"""
+    if not _alerts_enabled():
         return False
     if not _passes_cooldown(cooldown_key or event_type, cooldown_seconds):
         return False
@@ -105,6 +108,8 @@ def notify(
 
 
 def notify_container_created(info: Dict[str, Any]) -> bool:
+    if not _lifecycle_enabled():
+        return False
     container_id = str((info or {}).get("container_id") or "").strip()
     if not container_id:
         return False
@@ -130,6 +135,8 @@ def notify_container_created(info: Dict[str, Any]) -> bool:
 
 
 def notify_container_destroyed(container_id: str, name: str = "", reason: str = "") -> bool:
+    if not _lifecycle_enabled():
+        return False
     cid = str(container_id or "").strip()
     if not cid:
         return False
@@ -191,7 +198,7 @@ def _disk_watch_loop(base_path: str, threshold: int, interval_seconds: int) -> N
 
     while True:
         try:
-            if not _enabled():
+            if not _alerts_enabled():
                 time.sleep(interval_seconds)
                 continue
             usage = psutil.disk_usage(base_path)
