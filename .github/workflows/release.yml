@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "版本标签，需与 core/version.py 一致；新标签使用所选分支的提交 (如 v0.2.0)"
+        description: "版本标签，需与 core/version.py 一致。已存在的标签会就地重发，不存在的则按所选分支新建 (如 v0.2.0)"
         required: true
         type: string
       publish_image:
@@ -13,6 +13,10 @@ on:
         default: false
       create_release:
         description: "创建 GitHub Release"
+        type: boolean
+        default: false
+      move_tag:
+        description: "同版本重发：把已存在的 tag 移到当前分支的提交（会强制推送标签）"
         type: boolean
         default: false
 
@@ -35,6 +39,8 @@ jobs:
         id: source
         env:
           TAG: ${{ inputs.tag }}
+          RELEASE_MOVE_TAG: ${{ inputs.move_tag }}
+          SOURCE_SHA: ${{ github.sha }}
         run: |
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]; then
             echo "Invalid tag format: $TAG (expected vX.Y.Z)"
@@ -47,6 +53,20 @@ jobs:
             status=$?
             if [ "$status" -ne 2 ]; then
               exit "$status"
+            fi
+          fi
+          # 同版本重发：把标签移到本次要发的提交上。
+          # 注意上面已 checkout --detach 到旧 tag，所以目标提交要从环境变量取，
+          # 不能用 HEAD（那是旧标签的提交），否则等于没动。
+          if [[ -n "${RELEASE_MOVE_TAG:-}" && "$RELEASE_MOVE_TAG" = "true" ]]; then
+            if git ls-remote --exit-code --refs origin "refs/tags/$TAG" > /dev/null; then
+              CURRENT=$(git rev-parse HEAD)
+              if [ "$CURRENT" != "${SOURCE_SHA:-}" ]; then
+                echo "Tag $TAG points at $CURRENT, moving it to ${SOURCE_SHA}"
+                git tag -f "$TAG" "${SOURCE_SHA}"
+                git push --force origin "refs/tags/$TAG"
+                git checkout --detach "${SOURCE_SHA}"
+              fi
             fi
           fi
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
