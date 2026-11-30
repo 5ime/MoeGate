@@ -1,0 +1,16 @@
+# 统一换行符，避免 Windows 检出的 CRLF 破坏 Docker entrypoint / shell 脚本
+* text=auto eol=lf
+
+*.sh text eol=lf
+*.py text eol=lf
+*.js text eol=lf
+*.vue text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+Makefile text eol=lf
+
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.png binary
+*.jpg binary
+*.pcap binary

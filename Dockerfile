@@ -15,6 +15,11 @@ RUN npm run build
 FROM ${PYTHON_IMAGE} AS runtime
 WORKDIR /app
 
+LABEL org.opencontainers.image.title="MoeGate" \
+      org.opencontainers.image.description="Lightweight Docker container gateway for CTF labs" \
+      org.opencontainers.image.source="https://github.com/5ime/MoeGate" \
+      org.opencontainers.image.licenses="GPL-3.0"
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
@@ -44,8 +49,10 @@ RUN chmod +x /usr/local/bin/docker-entrypoint.sh \
 
 EXPOSE 8080
 
+STOPSIGNAL SIGTERM
+
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD curl -fsS http://127.0.0.1:8080/healthz || exit 1
 
 ENTRYPOINT ["docker-entrypoint.sh"]
-CMD ["gunicorn", "-w", "1", "-k", "gthread", "--threads", "8", "-b", "0.0.0.0:8080", "--timeout", "120", "app:app"]
+CMD ["gunicorn", "-w", "1", "-k", "gthread", "--threads", "32", "-b", "0.0.0.0:8080", "--timeout", "120", "app:app"]

@@ -1,0 +1,43 @@
+# 工具链配置（运行时依赖仍以 requirements.txt 为准，Docker 与 CI 共用一份）
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+extend-exclude = [
+    ".venv",
+    ".venv-win",
+    ".venv-wsl",
+    "frontend",
+    "static",
+    "containers",
+]
+
+[tool.ruff.lint]
+# E/F 为语法与未使用项；I 统一 import 顺序；W 处理尾随空白等噪声。
+# 暂不启用 UP/BLE/S：存量代码里大量显式 `List`/`Optional` 与防御性 `except Exception`，
+# 一次性重写会放大回归风险，后续可按模块渐进收紧。
+select = ["E4", "E7", "E9", "F", "I", "W"]
+ignore = [
+    "E501",  # 行宽由格式化工具决定，中文注释换行代价高
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["F401", "F811"]
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+filterwarnings = [
+    "ignore::DeprecationWarning:docker.*",
+]
+
+[tool.coverage.run]
+source = ["app", "config", "core", "infra", "middleware", "routes", "services", "utils"]
+branch = true
+
+[tool.coverage.report]
+skip_empty = true
+exclude_lines = [
+    "pragma: no cover",
+    "if __name__ == .__main__.:",
+]
