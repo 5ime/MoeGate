@@ -8,7 +8,6 @@ defineProps({
   title: { type: String, default: '添加仓库' },
   saving: { type: Boolean, default: false },
   passwordHint: { type: String, default: '' },
-
   address: { type: String, default: '' },
   name: { type: String, default: '' },
   username: { type: String, default: '' },
@@ -28,6 +27,9 @@ const emit = defineEmits([
   'update:remark',
 ]);
 
+const fieldClass =
+  'mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55';
+
 function updateField(field, event) {
   emit(`update:${field}`, event.target.value);
 }
@@ -37,84 +39,96 @@ function updateField(field, event) {
   <BaseModal
     :visible="visible"
     :title="title"
-    subtitle="配置私有镜像仓库登录信息，拉取匹配地址的镜像时自动使用"
+    subtitle="拉取匹配地址的镜像时自动使用该凭证"
     icon="bolt"
     width="max-w-[640px]"
     z-index="z-[9400]"
     @close="emit('close')"
   >
     <div class="space-y-4">
-      <SectionCard title="仓库信息" description="地址与命名空间用于匹配镜像并拼出默认前缀。">
-        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div class="md:col-span-2">
-            <label class="block text-xs font-medium text-slate-600">仓库地址</label>
+      <SectionCard title="仓库信息" description="地址与命名空间用于匹配镜像并拼前缀。">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div class="sm:col-span-2">
+            <label for="registryAddressInput" class="block text-xs font-medium text-slate-600">仓库地址</label>
             <input
+              id="registryAddressInput"
               :value="address"
               type="text"
-              class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-slate-400"
-              placeholder="例：ccr.ccs.tencentyun.com"
+              :disabled="saving"
+              :class="fieldClass"
+              placeholder="ccr.ccs.tencentyun.com"
               @input="updateField('address', $event)"
             />
           </div>
           <div>
-            <label class="block text-xs font-medium text-slate-600">仓库名</label>
+            <label for="registryNameInput" class="block text-xs font-medium text-slate-600">仓库名</label>
             <input
+              id="registryNameInput"
               :value="name"
               type="text"
-              class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-slate-400"
-              placeholder="例：testtest"
+              :disabled="saving"
+              :class="fieldClass"
+              placeholder="可选显示名"
               @input="updateField('name', $event)"
             />
           </div>
           <div>
-            <label class="block text-xs font-medium text-slate-600">命名空间</label>
+            <label for="registryNamespaceInput" class="block text-xs font-medium text-slate-600">命名空间</label>
             <input
+              id="registryNamespaceInput"
               :value="namespace"
               type="text"
-              class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-slate-400"
-              placeholder="例：testname"
+              :disabled="saving"
+              :class="fieldClass"
+              placeholder="可选"
               @input="updateField('namespace', $event)"
             />
           </div>
         </div>
       </SectionCard>
 
-      <SectionCard title="登录凭证" description="仅服务端保存；列表接口只返回脱敏信息。">
-        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <SectionCard title="登录凭证" description="仅服务端保存，列表只返回脱敏信息。">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label class="block text-xs font-medium text-slate-600">用户</label>
+            <label for="registryUsernameInput" class="block text-xs font-medium text-slate-600">用户</label>
             <input
+              id="registryUsernameInput"
               :value="username"
               type="text"
               autocomplete="username"
-              class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-slate-400"
-              placeholder="请输入仓库用户"
+              :disabled="saving"
+              :class="fieldClass"
+              placeholder="仓库用户"
               @input="updateField('username', $event)"
             />
           </div>
           <div>
-            <label class="block text-xs font-medium text-slate-600">密码</label>
+            <label for="registryPasswordInput" class="block text-xs font-medium text-slate-600">密码</label>
             <input
+              id="registryPasswordInput"
               :value="password"
               type="password"
               autocomplete="new-password"
-              class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-slate-400"
-              :placeholder="passwordHint || '请输入仓库密码'"
+              :disabled="saving"
+              :class="fieldClass"
+              :placeholder="passwordHint || '仓库密码'"
               @input="updateField('password', $event)"
             />
             <p v-if="passwordHint" class="mt-1.5 text-[11px] text-slate-500">{{ passwordHint }}</p>
           </div>
+          <div class="sm:col-span-2">
+            <label for="registryRemarkInput" class="block text-xs font-medium text-slate-600">备注</label>
+            <input
+              id="registryRemarkInput"
+              :value="remark"
+              type="text"
+              :disabled="saving"
+              :class="fieldClass"
+              placeholder="可选"
+              @input="updateField('remark', $event)"
+            />
+          </div>
         </div>
-      </SectionCard>
-
-      <SectionCard title="备注" description="可选，仅用于管理识别。">
-        <textarea
-          :value="remark"
-          rows="3"
-          class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-slate-400"
-          placeholder="可选备注"
-          @input="updateField('remark', $event)"
-        />
       </SectionCard>
     </div>
 

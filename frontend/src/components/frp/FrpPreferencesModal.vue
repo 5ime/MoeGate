@@ -3,7 +3,7 @@ import BaseModal from '../BaseModal.vue';
 import SectionCard from '../ui/SectionCard.vue';
 import ModalFooterActions from '../ui/ModalFooterActions.vue';
 
-const props = defineProps({
+defineProps({
   visible: { type: Boolean, default: false },
   loading: { type: Boolean, default: false },
   saving: { type: Boolean, default: false },
@@ -33,6 +33,9 @@ const emit = defineEmits([
   'update:domainSuffix',
 ]);
 
+const fieldClass =
+  'mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55';
+
 function updateField(field, event) {
   emit(`update:${field}`, event.target.value);
 }
@@ -51,7 +54,7 @@ function updateBool(field, event) {
     @close="emit('close')"
   >
     <div class="space-y-4">
-      <SectionCard title="FRPS 连接" description="用于 FRPC 连接服务端建立隧道。">
+      <SectionCard title="FRPS 连接" description="FRPC 连接服务端建立隧道。">
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label for="frpServerAddrInput" class="block text-xs font-medium text-slate-600">服务地址</label>
@@ -60,8 +63,8 @@ function updateBool(field, event) {
               :value="serverAddr"
               type="text"
               :disabled="saving"
-              placeholder="如: 1.2.3.4 或 frps.example.com"
-              class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
+              placeholder="1.2.3.4 或 frps.example.com"
+              :class="fieldClass"
               @input="updateField('serverAddr', $event)"
             />
           </div>
@@ -74,14 +77,14 @@ function updateBool(field, event) {
               min="1"
               :disabled="saving"
               placeholder="7000"
-              class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
+              :class="fieldClass"
               @input="updateField('serverPort', $event)"
             />
           </div>
         </div>
       </SectionCard>
 
-      <SectionCard title="管理面板" description="用于读取运行状态与健康检查（可选）。">
+      <SectionCard title="管理面板" description="读取运行状态与健康检查（可选）。">
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label for="frpAdminIpInput" class="block text-xs font-medium text-slate-600">管理地址</label>
@@ -91,7 +94,7 @@ function updateBool(field, event) {
               type="text"
               :disabled="saving"
               placeholder="127.0.0.1"
-              class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
+              :class="fieldClass"
               @input="updateField('adminIp', $event)"
             />
           </div>
@@ -104,12 +107,10 @@ function updateBool(field, event) {
               min="1"
               :disabled="saving"
               placeholder="7400"
-              class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
+              :class="fieldClass"
               @input="updateField('adminPort', $event)"
             />
           </div>
-        </div>
-        <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label for="frpAdminUserInput" class="block text-xs font-medium text-slate-600">用户名</label>
             <input
@@ -118,7 +119,7 @@ function updateBool(field, event) {
               type="text"
               :disabled="saving"
               placeholder="可选"
-              class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
+              :class="fieldClass"
               @input="updateField('adminUser', $event)"
             />
           </div>
@@ -129,15 +130,15 @@ function updateBool(field, event) {
               :value="adminPassword"
               type="password"
               :disabled="saving"
-              :placeholder="adminPasswordSet ? '已配置（输入新密码可覆盖）' : '可选'"
-              class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
+              :placeholder="adminPasswordSet ? '已配置，输入新密码可覆盖' : '可选'"
+              :class="fieldClass"
               @input="updateField('adminPassword', $event)"
             />
           </div>
         </div>
       </SectionCard>
 
-      <SectionCard title="域名模式" description="开启后可为 HTTP/HTTPS 代理自动分配子域名。">
+      <SectionCard title="域名模式" description="为 HTTP/HTTPS 代理自动分配子域名。">
         <template #header>
           <span class="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-600">即时生效</span>
         </template>
@@ -149,13 +150,12 @@ function updateBool(field, event) {
         >
           <div class="min-w-0">
             <p class="text-sm font-medium text-slate-900">启用域名模式</p>
-            <p class="mt-0.5 text-[11px] leading-4 text-slate-500">切换后立即下发设置</p>
+            <p class="mt-0.5 text-[11px] leading-4 text-slate-500">切换后立即下发</p>
           </div>
           <div class="flex shrink-0 items-center gap-2.5">
-            <span
-              class="text-xs font-medium"
-              :class="useDomain ? 'text-emerald-700' : 'text-slate-500'"
-            >{{ useDomain ? '已启用' : '已关闭' }}</span>
+            <span class="text-xs font-medium" :class="useDomain ? 'text-emerald-700' : 'text-slate-500'">
+              {{ useDomain ? '已启用' : '已关闭' }}
+            </span>
             <span class="relative inline-block h-6 w-11">
               <input
                 id="frpUseDomainSwitch"
@@ -181,10 +181,9 @@ function updateBool(field, event) {
               min="1"
               :disabled="saving"
               placeholder="80，可留空"
-              class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
+              :class="fieldClass"
               @input="updateField('vhostHttpPort', $event)"
             />
-            <p class="mt-1.5 text-[11px] leading-4 text-slate-500">对应服务端 vhost_http_port</p>
           </div>
           <div>
             <label for="frpDomainSuffixInput" class="block text-xs font-medium text-slate-600">域名后缀</label>
@@ -193,15 +192,15 @@ function updateBool(field, event) {
               :value="domainSuffix"
               type="text"
               :disabled="saving || !useDomain"
-              placeholder="如: example.com"
-              class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
+              placeholder="example.com"
+              :class="fieldClass"
               @input="updateField('domainSuffix', $event)"
             />
-            <p class="mt-1.5 text-[11px] leading-4 text-slate-500">
-              {{ useDomain ? '子域名将挂在该后缀下' : '请先开启域名模式' }}
-            </p>
           </div>
         </div>
+        <p class="mt-1.5 text-[11px] leading-4 text-slate-500">
+          {{ useDomain ? '子域名挂在该后缀下；端口对应 vhost_http_port。' : '开启后可填写域名后缀。' }}
+        </p>
       </SectionCard>
     </div>
 
@@ -218,4 +217,3 @@ function updateBool(field, event) {
     </template>
   </BaseModal>
 </template>
-
