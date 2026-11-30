@@ -56,7 +56,7 @@ def get_client_ip() -> str:
 
 
 def is_api_caller_allowed(client_ip: Optional[str] = None) -> bool:
-    """白名单为空不限制；非空时仅允许命中的调用方。"""
+    """白名单为空不限制；非空时仅允许命中的 X-API-Key 调用方（WebUI 会话不走此检查）。"""
     from services import runtime_store
     runtime_store.reload_from_backend()
 

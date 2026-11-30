@@ -70,7 +70,7 @@ def _log_api_audit(auth_method: str) -> None:
 
 
 def require_api_key(f):
-    """API认证装饰器，支持 X-API-Key Header 或 HttpOnly Session Cookie。"""
+    """API 认证：X-API-Key 或 Session Cookie。IP 白名单只拦 api_key，不拦 WebUI 会话。"""
     @wraps(f)
     def wrapper(*args, **kwargs):
         if not config.API_KEY:
@@ -78,14 +78,15 @@ def require_api_key(f):
             return error("API认证配置错误", 500)
 
         client_ip = get_client_ip()
-        if not is_api_caller_allowed(client_ip):
-            logger.warning("API 调用方 IP 不在白名单: %s", client_ip)
-            return error("来源 IP 不在允许列表中", 403)
-
         if is_auth_failure_blocked(client_ip):
             return error("认证失败次数过多，请稍后再试", 429)
 
         api_key, auth_method = _extract_api_key()
+        g.auth_method = auth_method
+
+        if auth_method == "api_key" and not is_api_caller_allowed(client_ip):
+            logger.warning("API 调用方 IP 不在白名单: %s", client_ip)
+            return error("来源 IP 不在允许列表中", 403)
 
         if not api_key:
             logger.warning("API请求缺少认证信息，来源IP: %s", client_ip)

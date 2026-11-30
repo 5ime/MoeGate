@@ -152,9 +152,12 @@ def update_access_control(
     body: Dict[str, object],
     *,
     current_client_ip: str,
+    require_caller_in_list: bool = True,
 ) -> Tuple[Optional[str], Optional[Tuple[str, Dict[str, object]]]]:
     validation_error, values = parse_access_control_update(
-        body, current_client_ip=current_client_ip
+        body,
+        current_client_ip=current_client_ip,
+        require_caller_in_list=require_caller_in_list,
     )
     if validation_error:
         return validation_error, None
@@ -229,6 +232,7 @@ def import_settings(
     body: Dict[str, object],
     *,
     current_client_ip: str = "",
+    require_caller_in_list: bool = True,
 ) -> Tuple[Optional[str], Optional[Tuple[str, Dict[str, object]]]]:
     """按段落导入配置；每段独立校验，失败只影响自己。
 
@@ -263,7 +267,11 @@ def import_settings(
     if isinstance(body.get("access_control"), dict):
         _run(
             "访问控制",
-            lambda: update_access_control(body["access_control"], current_client_ip=current_client_ip),
+            lambda: update_access_control(
+                body["access_control"],
+                current_client_ip=current_client_ip,
+                require_caller_in_list=require_caller_in_list,
+            ),
         )
 
     if not applied and errors:

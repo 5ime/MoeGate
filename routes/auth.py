@@ -22,7 +22,7 @@ from middleware.csrf import (
     generate_csrf_token,
     validate_csrf_for_session_request,
 )
-from middleware.ip import get_client_ip, is_api_caller_allowed
+from middleware.ip import get_client_ip
 from middleware.login_ticket import build_login_url, consume_login_ticket, create_login_ticket
 from middleware.session import (
     create_session_token,
@@ -77,13 +77,6 @@ def _clear_auth_response(payload, message: str = "成功"):
     return response
 
 
-def _reject_disallowed_ip(client_ip: str):
-    if is_api_caller_allowed(client_ip):
-        return None
-    logger.warning("来源 IP 不在白名单: %s", client_ip)
-    return error("来源 IP 不在允许列表中", 403)
-
-
 @bp.route("/session", methods=["GET"])
 @rate_limit(max_per_min=60)
 def get_session_status():
@@ -110,9 +103,6 @@ def login_with_api_key():
         return error("API认证配置错误", 500)
 
     client_ip = get_client_ip()
-    denied = _reject_disallowed_ip(client_ip)
-    if denied:
-        return denied
     if is_auth_failure_blocked(client_ip):
         return error("认证失败次数过多，请稍后再试", 429)
 
@@ -154,9 +144,6 @@ def exchange_login_ticket():
         return error("当前未启用 Cookie Session 认证", 400)
 
     client_ip = get_client_ip()
-    denied = _reject_disallowed_ip(client_ip)
-    if denied:
-        return denied
     if is_auth_failure_blocked(client_ip):
         return error("认证失败次数过多，请稍后再试", 429)
 

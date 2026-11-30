@@ -47,7 +47,7 @@ function updateField(field, event) {
     <div class="space-y-4">
       <SectionCard
         title="API 调用方白名单"
-        description="限制可登录 / 调用受保护 API 的来源 IP 或 CIDR。留空表示不限制。"
+        description="仅限制带 X-API-Key 的程序化调用；WebUI 登录与会话不受影响。留空表示不限制。"
       >
         <label class="block text-xs font-medium text-slate-600">允许的 IP / CIDR</label>
         <textarea
@@ -58,7 +58,7 @@ function updateField(field, event) {
           @input="emit('update:allowedIpsText', $event.target.value)"
         />
         <p class="mt-2 text-xs leading-5 text-slate-500">
-          保存后重启仍生效。非空时必须包含当前出口 IP；反代后请先配可信反代。
+          保存后重启仍生效。用 API Key 保存时须包含当前出口 IP；经 WebUI 保存则不必。反代后请先配可信反代。
         </p>
       </SectionCard>
 

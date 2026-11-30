@@ -100,9 +100,11 @@ def export_settings():
 @validate_json()
 @rate_limit(max_per_min=10)
 def import_settings():
+    require_self = getattr(g, "auth_method", "api_key") == "api_key"
     validation_error, result = runtime_settings.import_settings(
         g.json or {},
         current_client_ip=get_client_ip(),
+        require_caller_in_list=require_self,
     )
     if validation_error:
         return error(validation_error, 400)
@@ -136,9 +138,11 @@ def get_access_control_setting():
 @validate_json(required=["allowed_ips"])
 @rate_limit(max_per_min=20)
 def update_access_control_setting():
+    require_self = getattr(g, "auth_method", "api_key") == "api_key"
     validation_error, result = runtime_settings.update_access_control(
         g.json or {},
         current_client_ip=get_client_ip(),
+        require_caller_in_list=require_self,
     )
     if validation_error:
         return error(validation_error, 400)

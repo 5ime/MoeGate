@@ -248,6 +248,7 @@ def parse_access_control_update(
     body: Dict[str, object],
     *,
     current_client_ip: str,
+    require_caller_in_list: bool = True,
 ) -> Tuple[Optional[str], Optional[Dict[str, object]]]:
     raw = body.get("allowed_ips")
     if raw is None:
@@ -263,14 +264,15 @@ def parse_access_control_update(
     except ValueError as exc:
         return str(exc), None
 
-    if networks:
+    # 仅 API Key 调用方保存时强制包含自身 IP；WebUI 会话不套白名单
+    if networks and require_caller_in_list:
         try:
             addr = ipaddress.ip_address(str(current_client_ip or "").strip())
         except ValueError:
             return "无法识别当前调用方 IP，拒绝更新白名单以免锁死", None
         if not any(addr in network for network in networks):
             return (
-                f"新白名单必须包含当前调用方 IP（{current_client_ip}），否则会立即失去管理权限",
+                f"新白名单必须包含当前调用方 IP（{current_client_ip}），否则会立即失去 API 调用权限",
                 None,
             )
 
