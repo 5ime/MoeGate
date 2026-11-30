@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import BaseModal from '../BaseModal.vue';
 import SectionCard from '../ui/SectionCard.vue';
 import ModalFooterActions from '../ui/ModalFooterActions.vue';
@@ -25,13 +25,33 @@ const emit = defineEmits([
   'update:allowedIpsText',
 ]);
 
-const webhookEnabled = computed(() => props.webhookUrlSet || Boolean(String(props.webhookUrl || '').trim()));
+const pendingClear = ref(false);
+const fieldClass =
+  'mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55';
 
-function updateField(field, event) {
-  if (field === 'webhookUrl') {
-    emit('webhook-url-touched');
-  }
-  emit(`update:${field}`, event.target.value);
+watch(
+  () => props.visible,
+  (visible) => {
+    if (visible) pendingClear.value = false;
+  },
+);
+
+const currentUrl = computed(() => {
+  if (pendingClear.value) return '保存后将关闭推送';
+  if (props.webhookUrlSet) return props.webhookUrlMasked || '已配置';
+  return '';
+});
+
+function onWebhookUrlInput(event) {
+  pendingClear.value = false;
+  emit('webhook-url-touched');
+  emit('update:webhookUrl', event.target.value);
+}
+
+function clearWebhook() {
+  pendingClear.value = true;
+  emit('webhook-url-touched');
+  emit('update:webhookUrl', '');
 }
 </script>
 
@@ -47,66 +67,84 @@ function updateField(field, event) {
     <div class="space-y-4">
       <SectionCard
         title="API 调用方白名单"
-        description="仅限制带 X-API-Key 的程序化调用；WebUI 登录与会话不受影响。留空表示不限制。"
+        description="仅限制 X-API-Key 调用；WebUI 会话不受影响。留空不限制。"
       >
-        <label class="block text-xs font-medium text-slate-600">允许的 IP / CIDR</label>
+        <label for="systemAllowedIpsInput" class="block text-xs font-medium text-slate-600">允许的 IP / CIDR</label>
         <textarea
+          id="systemAllowedIpsInput"
           :value="allowedIpsText"
           rows="4"
-          class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm outline-none transition focus:border-slate-400"
-          placeholder="每行一个，例如：&#10;127.0.0.1&#10;10.0.0.0/8&#10;192.168.1.10"
+          :disabled="saving"
+          :class="[fieldClass, 'font-mono']"
+          placeholder="每行一个，例如：&#10;127.0.0.1&#10;10.0.0.0/8"
           @input="emit('update:allowedIpsText', $event.target.value)"
         />
-        <p class="mt-2 text-xs leading-5 text-slate-500">
-          保存后重启仍生效。用 API Key 保存时须包含当前出口 IP；经 WebUI 保存则不必。反代后请先配可信反代。
+        <p class="mt-1.5 text-[11px] leading-4 text-slate-500">
+          API Key 保存须含当前出口 IP；经 WebUI 保存不必。反代请先配可信来源。
         </p>
       </SectionCard>
 
-      <SectionCard title="Webhook" description="填写后默认启用资源告警，并可用于容器异常通知。">
-        <template #header>
-          <span
-            class="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium"
-            :class="webhookEnabled ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-50 text-slate-600'"
-          >{{ webhookEnabled ? '已启用' : '未启用' }}</span>
-        </template>
+      <SectionCard title="Webhook" description="用于资源告警与容器异常通知。">
+        <div
+          v-if="currentUrl"
+          class="mb-3 flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5"
+        >
+          <p
+            class="min-w-0 truncate font-mono text-[11px] leading-4"
+            :class="pendingClear ? 'text-rose-700' : 'text-slate-600'"
+          >{{ currentUrl }}</p>
+          <button
+            v-if="webhookUrlSet && !pendingClear"
+            type="button"
+            class="shrink-0 text-[11px] font-medium text-slate-600 underline-offset-2 transition hover:text-slate-900 hover:underline disabled:opacity-55"
+            :disabled="saving"
+            @click="clearWebhook"
+          >清除</button>
+        </div>
 
-        <label class="block text-xs font-medium text-slate-600">Webhook URL</label>
+        <label for="systemWebhookUrlInput" class="block text-xs font-medium text-slate-600">
+          {{ webhookUrlSet && !pendingClear ? '更换 URL' : 'Webhook URL' }}
+        </label>
         <input
+          id="systemWebhookUrlInput"
           :value="webhookUrl"
-          class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-slate-400"
-          :placeholder="webhookUrlSet ? `已配置：${webhookUrlMasked || '***'}（输入新 URL 可覆盖）` : '例如：https://example.com/webhook 或飞书机器人 webhook'"
-          @input="updateField('webhookUrl', $event)"
+          type="url"
+          :disabled="saving"
+          :class="fieldClass"
+          placeholder="https://example.com/webhook"
+          @input="onWebhookUrlInput"
         />
-        <p class="mt-2 text-xs leading-5 text-slate-500">
-          {{ webhookUrlSet ? '留空并保存可保持当前 URL；输入新地址可覆盖，输入空白可关闭推送。' : '留空则关闭推送。' }}
-        </p>
 
-        <div class="relative mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label class="block text-xs font-medium text-slate-600">超时（秒）</label>
+            <label for="systemWebhookTimeoutInput" class="block text-xs font-medium text-slate-600">超时（秒）</label>
             <input
+              id="systemWebhookTimeoutInput"
               :value="webhookTimeout"
               type="number"
               min="1"
               step="1"
-              class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-slate-400"
-              @input="updateField('webhookTimeout', $event)"
+              :disabled="saving"
+              :class="fieldClass"
+              @input="emit('update:webhookTimeout', $event.target.value)"
             />
           </div>
-          <div class="flex items-end">
+          <div>
+            <span class="block text-xs font-medium text-slate-600">连通性</span>
             <button
-              class="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-[12px] border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-900 transition hover:border-[#d2d5dc] hover:bg-[#fbfbfc] active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-55"
-              :disabled="testSending || !webhookEnabled"
               type="button"
+              class="mt-2 inline-flex w-full items-center justify-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-900 transition hover:border-[#d2d5dc] hover:bg-[#fbfbfc] active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-55"
+              :disabled="saving || testSending || !webhookUrlSet"
               @click="emit('send-test')"
             >{{ testSending ? '发送中...' : '发送测试' }}</button>
           </div>
-
-          <div
-            v-if="!webhookEnabled"
-            class="absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-slate-100/80 px-4 text-center text-xs font-medium leading-5 text-slate-600 backdrop-blur-sm"
-          >请先填写 Webhook URL</div>
         </div>
+
+        <p class="mt-1.5 text-[11px] leading-4 text-slate-500">
+          <template v-if="pendingClear">保存后关闭；也可重新填写 URL。</template>
+          <template v-else-if="webhookUrlSet">不填则保持现有地址。</template>
+          <template v-else>填写并保存后启用。</template>
+        </p>
       </SectionCard>
     </div>
 
