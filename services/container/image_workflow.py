@@ -2,13 +2,15 @@
 import logging
 import os
 import random
+import time
 import types
 from contextlib import contextmanager
 from typing import List, Optional
 
 import docker
 
-from config.settings import AppConfig, config as default_config
+from config.settings import AppConfig
+from config.settings import config as default_config
 from core.exceptions import DockerConnectionError, ImageBuildError
 from infra.docker import ensure_client
 from utils.docker_image import (
@@ -18,6 +20,7 @@ from utils.docker_image import (
     resolve_image_reference,
     split_image_reference,
 )
+from utils.docker_registry_store import find_auth_config_for_image
 from utils.image_registry import register_managed_image
 
 logger = logging.getLogger(__name__)
@@ -26,6 +29,76 @@ logger = logging.getLogger(__name__)
 def _raise_pull_image_error(message: str, requested_image: str, resolved_image: str):
     _, error_message = format_pull_error_message(message, requested_image, resolved_image)
     raise ImageBuildError(error_message)
+
+
+# 拉取超时：镜像仓库不可达时，`client.images.pull()` 会一直挂着——Docker 客户端默认
+# 读超时是 60 秒，但拉取的响应体持续有进度输出，60 秒读超时可能永远不触发。
+# 内部环境会撞到这条：请求卡了 10 分钟，调用方只能等 HTTP 超时，日志里连"正在拉取"
+# 之后就没有下文了。这里给拉取单独设一个总时长上限，超时按业务错误返回。
+_PULL_TIMEOUT_ENV = "IMAGE_PULL_TIMEOUT_SEC"
+_DEFAULT_PULL_TIMEOUT = 300
+
+
+def _pull_timeout_seconds() -> float:
+    """拉取超时（秒）；0 或非法值回落到默认值。允许小数，便于测试压短。"""
+    try:
+        value = float(os.getenv(_PULL_TIMEOUT_ENV) or _DEFAULT_PULL_TIMEOUT)
+    except (TypeError, ValueError):
+        return float(_DEFAULT_PULL_TIMEOUT)
+    return value if value > 0 else float(_DEFAULT_PULL_TIMEOUT)
+
+
+def _pull_with_timeout(client, resolved_image: str, pull_kwargs: dict):
+    """带总时长上限的镜像拉取（超时抛 ImageBuildError，不留下半截状态）。"""
+    from concurrent.futures import ThreadPoolExecutor
+    from concurrent.futures import TimeoutError as FutureTimeout
+
+    timeout = _pull_timeout_seconds()
+    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="moegate-pull")
+    future = pool.submit(client.images.pull, resolved_image, **pull_kwargs)
+    try:
+        return future.result(timeout=timeout)
+    except FutureTimeout:
+        # 后台拉取线程无法安全中断（Docker SDK 里没有 cancel 通道），
+        # 直接放弃等待并把错误交给调用方，避免把请求线程一起卡死。
+        logger.error("镜像拉取超时（%ss）: %s", timeout, resolved_image)
+        raise ImageBuildError(
+            f"镜像拉取超时（{timeout:g}s）: {resolved_image}。请检查仓库可达性，"
+            f"或通过 {_PULL_TIMEOUT_ENV} 调整上限"
+        )
+    finally:
+        pool.shutdown(wait=False)
+
+
+def _iter_pull_with_idle_timeout(
+    api_pull,
+    *,
+    repository: str,
+    tag,
+    pull_kwargs: dict,
+    requested_image: str,
+    resolved_image: str,
+):
+    """消费 pull 流并按"空闲时长"超时。
+
+    未配置 `IMAGE_PULL_TIMEOUT_SEC`（默认 300s）时行为与以前完全一致。配了以后，
+    连续这么久没有收到任何一个进度事件就判定仓库卡死并抛错——镜像仓库在内部环境
+    里挂住时，原来的 SSE 会一直往外发心跳，客户端看到的是"永远在拉取"。
+    """
+    timeout = _pull_timeout_seconds()
+    stream = api_pull(repository=repository, tag=tag, stream=True, decode=True, **pull_kwargs)
+    last_event = time.time()
+    for chunk in stream:
+        if not isinstance(chunk, dict):
+            continue
+        if chunk.get("error"):
+            _raise_pull_image_error(str(chunk.get("error") or "").strip(), requested_image, resolved_image)
+        last_event = time.time()
+        line = format_pull_progress_event(chunk)
+        if line:
+            yield line
+        if timeout and (time.time() - last_event) > timeout:  # pragma: no cover - 依赖外部阻塞
+            raise ImageBuildError(f"镜像拉取空闲超时（{timeout:g}s）: {resolved_image}")
 
 
 def ensure_image_available(
@@ -64,8 +137,10 @@ def ensure_image_available(
     except docker.errors.APIError as e:
         raise ImageBuildError(f"获取镜像失败: {extract_docker_error_message(e)}")
 
+    auth_config = find_auth_config_for_image(resolved_image)
+    pull_kwargs = {"auth_config": auth_config} if auth_config else {}
     try:
-        image_obj = client.images.pull(resolved_image)
+        image_obj = _pull_with_timeout(client, resolved_image, pull_kwargs)
         if isinstance(image_obj, list):
             image_obj = image_obj[-1] if image_obj else client.images.get(resolved_image)
         logger.info("镜像拉取成功: %s", resolved_image)
@@ -135,22 +210,22 @@ def ensure_image_available_streaming(
         return resolved_image, image_obj
 
     repository, tag = split_image_reference(resolved_image)
+    auth_config = find_auth_config_for_image(resolved_image)
+    pull_kwargs = {"auth_config": auth_config} if auth_config else {}
     try:
-        for chunk in api_pull(repository=repository, tag=tag, stream=True, decode=True):
-            if not isinstance(chunk, dict):
-                continue
-
-            if chunk.get("error"):
-                _raise_pull_image_error(str(chunk.get("error") or "").strip(), requested_image, resolved_image)
-
-            line = format_pull_progress_event(chunk)
-            if line:
-                yield line
+        yield from _iter_pull_with_idle_timeout(
+            api_pull,
+            repository=repository,
+            tag=tag,
+            pull_kwargs=pull_kwargs,
+            requested_image=requested_image,
+            resolved_image=resolved_image,
+        )
 
         try:
             image_obj = client.images.get(resolved_image)
         except docker.errors.ImageNotFound:
-            image_obj = client.images.pull(resolved_image)
+            image_obj = client.images.pull(resolved_image, **pull_kwargs)
             if isinstance(image_obj, list):
                 image_obj = image_obj[-1] if image_obj else client.images.get(resolved_image)
 

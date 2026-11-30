@@ -1,36 +1,48 @@
 """容器生命周期管理"""
-import os
-import uuid
 import logging
+import os
 import re
+import threading
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, Dict, List, Optional, Tuple
+
 import yaml
-from typing import Dict, Any, Optional, List, Tuple
-from config.settings import config as default_config, AppConfig
+
+from config.settings import AppConfig
+from config.settings import config as default_config
 from core.exceptions import (
-    DockerConnectionError,
     ContainerLimitExceededError,
-    ValidationError,
+    DockerConnectionError,
     InvalidPathError,
+    ValidationError,
 )
 from infra.docker import (
     ensure_client,
 )
-from utils.path_validator import (
-    validate_path,
-)
-from utils.container_manager import get_container_manager
 from services.container.builder import (
     start_container_from_source,
     start_container_from_source_streaming,
 )
-from services.network import assert_managed_network
+from services.container.info import _add_frp_mapping_info
 from services.container.single_container import (
     start_from_image,
     start_from_image_streaming,
 )
-from services.container.info import _add_frp_mapping_info
+from services.network import assert_managed_network
+from utils.container_manager import get_container_manager
+from utils.path_validator import (
+    validate_path,
+)
 
 logger = logging.getLogger(__name__)
+
+# 取证 sidecar 的启动放到后台：一台机器就要 create+start+等 running，最坏 2 秒，
+# 6 服务的 compose 题在创建接口尾部要多等十几秒。取证本来就是旁路能力，
+# 不该让"靶机已经能访问了"这件事陪着它一起等。
+_capture_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="moegate-capture")
+_capture_lock = threading.Lock()
+_capture_pending: set = set()
 
 _UUID_V4_RE = re.compile(
     r"^[0-9a-fA-F]{8}-"
@@ -284,25 +296,25 @@ def _validate_traffic_capture(value) -> Optional[bool]:
 
 def extract_and_validate_data(data: Dict[str, Any], app_config: AppConfig = None) -> Dict[str, Any]:
     """提取并验证容器启动参数
-    
+
     Args:
         data: 原始请求数据字典
         app_config: 应用配置对象，默认使用全局配置
-        
+
     Returns:
         Dict[str, Any]: 验证后的参数字典
-        
+
     Raises:
         ValidationError: 参数验证失败时抛出
     """
     if app_config is None:
         app_config = default_config
-    
+
     source_mode = _normalize_source_mode(data)
-    
+
     # 如果没有指定 uid，使用 UUID（标准格式，带连字符）
     uid = _validate_uid(data.get("uid")) or str(uuid.uuid4())
-    
+
     resource_limits = _extract_resource_limits(data)
     port_mappings = _extract_port_mappings(data)
 
@@ -347,7 +359,7 @@ def extract_and_validate_data(data: Dict[str, Any], app_config: AppConfig = None
         normalized_path = str(data.get("path") or "").strip()
     else:
         normalized_image = str(data.get("image") or "").strip()
-    
+
     return {
         "source_mode": source_mode,
         "path": normalized_path,
@@ -369,25 +381,25 @@ def extract_and_validate_data(data: Dict[str, Any], app_config: AppConfig = None
 
 def get_docker_file_path(path: str) -> str:
     """获取Dockerfile或docker-compose文件路径
-    
+
     按优先级顺序查找：docker-compose.yaml > docker-compose.yml > Dockerfile
-    
+
     Args:
         path: 目录路径
-        
+
     Returns:
         str: Docker配置文件的完整路径
-        
+
     Raises:
         ValueError: 目录中不存在任何Docker配置文件时抛出
     """
     filenames = ["docker-compose.yaml", "docker-compose.yml", "Dockerfile"]
-    
+
     for filename in filenames:
         file_path = os.path.join(path, filename)
         if os.path.isfile(file_path):
             return file_path
-    
+
     raise InvalidPathError("未找到 Dockerfile 或 Docker Compose 文件")
 
 
@@ -448,8 +460,65 @@ def _apply_frp_configs(response_data, request_data: Dict[str, Any], app_config: 
         logger.exception("FRP配置异常详情")
 
 
-def _apply_traffic_capture(response_data, app_config: AppConfig) -> None:
-    """创建后为每个容器拉起流量取证 sidecar（旁路能力，失败不影响靶机）。"""
+
+def _notify_created(response_data) -> None:
+    """容器创建成功后推送事件通知（未配置 webhook 时内部直接跳过）。"""
+    try:
+        from utils.notify import notify_container_created
+
+        for item in _normalize_container_results(response_data):
+            notify_container_created(item)
+    except Exception as exc:  # 通知失败不影响创建结果
+        logger.debug("创建事件通知失败: %s", exc)
+
+
+def _traffic_capture_requested(params: Dict[str, Any], app_config: AppConfig) -> bool:
+    """本次创建是否应当抓包（请求参数优先，缺省走全局默认）。"""
+    if not getattr(app_config, "ENABLE_TRAFFIC_CAPTURE", False):
+        return False
+    flag = params.get("traffic_capture")
+    if flag is None:
+        return bool(getattr(app_config, "TRAFFIC_CAPTURE_DEFAULT", False))
+    return bool(flag)
+
+
+def _run_capture_workers(container_ids: List[str]) -> None:
+    """后台拉起 sidecar；失败只记日志，不影响已下发的靶机。"""
+    try:
+        from services.container.tap import start_taps_for
+
+        start_taps_for(container_ids)
+    except Exception as exc:
+        logger.warning("流量取证后台启动失败（靶机不受影响）: %s", exc)
+    finally:
+        with _capture_lock:
+            _capture_pending.difference_update(container_ids)
+
+
+def _submit_traffic_capture(container_ids: List[str]) -> None:
+    """把取证启动丢进后台队列（同一容器重复提交会被忽略）。"""
+    with _capture_lock:
+        todo = [cid for cid in container_ids if cid not in _capture_pending]
+        _capture_pending.update(todo)
+    if todo:
+        _capture_executor.submit(_run_capture_workers, todo)
+
+
+def shutdown_capture_executor(wait: bool = False) -> None:
+    """关闭取证启动执行池（进程退出前调用）。"""
+    try:
+        # 排队中的直接丢弃：进程都要退了，没必要再为每台靶机拉一个 sidecar
+        _capture_executor.shutdown(wait=wait, cancel_futures=True)
+    except Exception as exc:
+        logger.debug("关闭取证执行池失败: %s", exc)
+
+
+def _apply_traffic_capture(response_data, app_config: AppConfig, requested: bool) -> None:
+    """标记取证状态并把 sidecar 启动排到后台。
+
+    响应里的 `status: starting` 是如实描述：sidecar 还没起来。真实运行状态
+    （running / 已落盘文件 / 排查提示）由 `GET /containers/<id>/traffic` 提供。
+    """
     if not getattr(app_config, "ENABLE_TRAFFIC_CAPTURE", False):
         return
 
@@ -457,57 +526,64 @@ def _apply_traffic_capture(response_data, app_config: AppConfig) -> None:
     if not containers:
         return
 
+    if not requested:
+        for container_info in containers:
+            # 显式关了取证：不假装在录，交给 WebUI 如实展示
+            container_info["traffic_capture"] = {"enabled": False}
+        return
+
     container_ids = [item.get("container_id") for item in containers if item.get("container_id")]
     if not container_ids:
         return
 
-    try:
-        from services.container.tap import start_taps_for
+    for container_info in containers:
+        container_info["traffic_capture"] = {"enabled": True, "status": "starting"}
+    _submit_traffic_capture([str(cid) for cid in container_ids])
 
-        results = start_taps_for(container_ids)
-    except Exception as exc:
-        logger.warning("流量取证启动失败（靶机不受影响）: %s", exc)
+
+def _preflight_project(docker_file_path: str, response_data) -> None:
+    """题目配置预检：把"必然起不来"的写法在创建前讲清楚。
+
+    只产出 warning、不阻断——题目写法千奇百怪，误判不该让学生上不了题，
+    但漏判过一次之后（构建报 unknown option to 's'、容器 Permission denied），
+    排查成本远高于提前提示一句。
+    """
+    try:
+        from utils.dockerfile_lint import check_project, log_warnings
+
+        warnings = check_project(docker_file_path)
+        if not warnings:
+            return
+        log_warnings(warnings)
+        texts = [item.as_text() for item in warnings]
+    except Exception as exc:  # pragma: no cover - 预检失败不能影响创建
+        logger.debug("题目配置预检失败: %s", exc)
         return
 
-    result_by_id = {
-        str(container_id): result
-        for container_id, result in zip(container_ids, results)
-    }
-
-    for container_info in containers:
-        result = result_by_id.get(str(container_info.get("container_id") or ""))
-        if not result:
-            # 显式关了取证（或 sidecar 没起来）：不假装在录，交给 WebUI 如实展示
-            container_info["traffic_capture"] = {"enabled": False}
-            continue
-        container_info["traffic_capture"] = {
-            "enabled": True,
-            "capture_key": result.get("capture_key"),
-            "tap_container_id": result.get("tap_container_id"),
-            "capture_dir": result.get("capture_dir"),
-        }
+    for item in _normalize_container_results(response_data):
+        item.setdefault("lint_warnings", texts)
 
 
 def start_container(data: Dict[str, Any], app_config: AppConfig = None) -> Dict[str, Any]:
     """启动容器
-    
+
     Args:
         data: 包含容器配置的字典，必须包含'path'字段
         app_config: 应用配置对象，默认使用全局配置
-        
+
     Returns:
         Dict[str, Any]: 容器信息字典或字典列表
-        
+
     Raises:
         ContainerServiceError: 容器服务相关错误
     """
     if app_config is None:
         app_config = default_config
-    
+
     client = ensure_client()
     if not client:
         raise DockerConnectionError()
-    
+
     manager = get_container_manager()
     params = extract_and_validate_data(data, app_config)
     slots = _creation_slot_count(params)
@@ -515,20 +591,24 @@ def start_container(data: Dict[str, Any], app_config: AppConfig = None) -> Dict[
     if not manager.check_and_reserve(app_config.MAX_CONTAINERS, slots=slots):
         raise ContainerLimitExceededError(manager.get_usage_count(), app_config.MAX_CONTAINERS)
 
+    lint_path = None
     try:
         if params["source_mode"] == "image":
             response_data = start_from_image(app_config=app_config, **params)
         else:
             params['path'] = validate_path(params['path'])
-            docker_file_path = get_docker_file_path(params['path'])
-            response_data = start_container_from_source(docker_file_path, app_config=app_config, **params)
+            lint_path = get_docker_file_path(params['path'])
+            response_data = start_container_from_source(lint_path, app_config=app_config, **params)
     except Exception:
         manager.release_reservation(slots=slots)
         raise
 
     _apply_frp_configs(response_data, data, app_config)
-    _apply_traffic_capture(response_data, app_config)
+    _apply_traffic_capture(response_data, app_config, _traffic_capture_requested(params, app_config))
+    if lint_path:
+        _preflight_project(lint_path, response_data)
     manager.consume_reservation(slots=slots)
+    _notify_created(response_data)
     return response_data
 
 
@@ -553,13 +633,14 @@ def start_container_streaming(data, app_config=None):
         raise ContainerLimitExceededError(manager.get_usage_count(), app_config.MAX_CONTAINERS)
 
     response_data = None
+    lint_path = None
     try:
         if params["source_mode"] == "image":
             stream_iter = start_from_image_streaming(app_config=app_config, **params)
         else:
             params['path'] = validate_path(params['path'])
-            docker_file_path = get_docker_file_path(params['path'])
-            stream_iter = start_container_from_source_streaming(docker_file_path, app_config=app_config, **params)
+            lint_path = get_docker_file_path(params['path'])
+            stream_iter = start_container_from_source_streaming(lint_path, app_config=app_config, **params)
 
         for item in stream_iter:
             if isinstance(item, (dict, list)):
@@ -573,7 +654,10 @@ def start_container_streaming(data, app_config=None):
         raise
 
     _apply_frp_configs(response_data, data, app_config)
-    _apply_traffic_capture(response_data, app_config)
+    _apply_traffic_capture(response_data, app_config, _traffic_capture_requested(params, app_config))
+    if lint_path:
+        _preflight_project(lint_path, response_data)
     manager.consume_reservation(slots=slots)
+    _notify_created(response_data)
     yield response_data
 

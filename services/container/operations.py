@@ -1,25 +1,27 @@
 """容器操作（重启、停止、续期）"""
 import logging
-from typing import Dict, Any
 from datetime import datetime
+from typing import Any, Dict
 
 from docker.errors import APIError, NotFound
 
-from config.settings import config as default_config, AppConfig
+from config.settings import AppConfig
+from config.settings import config as default_config
 from core.exceptions import (
-    ValidationError,
     ContainerNotFoundError,
     ManagedEntityNotFoundError,
     MaxRenewTimesExceededError,
+    ValidationError,
 )
-from utils.destroy import (
-    submit_destroy_task,
-    get_destroy_task_status,
-    get_compose_project_cleanup_task_status,
-    submit_compose_project_cleanup_task,
-)
-from utils.container_manager import get_container_manager
 from infra.docker import ensure_client
+from middleware import identity
+from utils.container_manager import get_container_manager
+from utils.destroy import (
+    get_compose_project_cleanup_task_status,
+    get_destroy_task_status,
+    submit_compose_project_cleanup_task,
+    submit_destroy_task,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +101,9 @@ def _find_compose_project_containers(compose_project_id: str):
             ]
         },
     )
+    if identity.scope_active():
+        # 项目级操作必须整项目归属同一人；混入别人的容器就整体拒绝
+        containers = [item for item in containers if _owned_by_caller(item)]
     return containers
 
 
@@ -131,7 +136,24 @@ def _resolve_managed_container(container_id: str):
                 logger.warning("Docker API 错误，无法解析容器 %s: %s", container_id, exc)
                 container = None
 
+    if container is not None and not _owned_by_caller(container):
+        # 归属不符按"不存在"处理：不告诉调用方"这台存在但不归你"
+        logger.warning(
+            "归属校验失败，拒绝操作: container=%s caller=%s",
+            container_id,
+            identity.current().label_value,
+        )
+        return None
+
     return container
+
+
+def _owned_by_caller(container) -> bool:
+    """容器是否属于当前调用者（未启用身份层时恒为 True）。"""
+    if not identity.scope_active():
+        return True
+    labels = ((getattr(container, "attrs", None) or {}).get("Config") or {}).get("Labels") or {}
+    return identity.owner_allowed(labels.get("moegate.owner"))
 
 
 def _restart_traffic_tap(container) -> None:
@@ -150,19 +172,19 @@ def _restart_traffic_tap(container) -> None:
 
 def restart_container(data: Dict[str, Any]) -> Dict[str, Any]:
     """重启容器
-    
+
     Args:
         data: 包含container_id的字典
-        
+
     Returns:
         Dict[str, Any]: 包含容器重启信息的字典
-        
+
     Raises:
         ValidationError: 缺少container_id时抛出
         ContainerNotFoundError: 容器不存在时抛出
     """
     container_id = data.get("container_id")
-    
+
     if not container_id:
         raise ValidationError("缺少 container_id 参数")
 
@@ -181,13 +203,13 @@ def restart_container(data: Dict[str, Any]) -> Dict[str, Any]:
 
 def stop_container(data: Dict[str, Any]) -> Dict[str, Any]:
     """停止容器
-    
+
     Args:
         data: 包含container_id的字典
-        
+
     Returns:
         Dict[str, Any]: 包含容器停止信息的字典
-        
+
     Raises:
         ValidationError: 缺少container_id时抛出
     """
@@ -210,11 +232,13 @@ def stop_container(data: Dict[str, Any]) -> Dict[str, Any]:
         logger.debug("容器 %s 已不存在，删除请求按成功处理", container_id)
         return _build_absent_container_destroy_result(container_id)
 
-    task = submit_destroy_task(container_id)
-    logger.info("容器 %s 删除任务已提交", container_id)
+    delete_image = bool(data.get("delete_image"))
+    task = submit_destroy_task(container_id, delete_image=delete_image)
+    logger.info("容器 %s 删除任务已提交（delete_image=%s）", container_id, delete_image)
     return {
         "container_id": container_id,
         "destroy_task": task,
+        "delete_image": delete_image,
         "stop_time": datetime.now().isoformat(),
     }
 
@@ -225,6 +249,7 @@ def stop_compose_project(data: Dict[str, Any]) -> Dict[str, Any]:
     if not compose_project_id:
         raise ValidationError("缺少 compose_project_id 参数")
 
+    delete_image = bool(data.get("delete_image"))
     cleanup_task = get_compose_project_cleanup_task_status(compose_project_id)
     if _task_status(cleanup_task) in {"pending", "running", "success", "failed"}:
         logger.debug("Compose 项目 %s 删除任务已存在，直接返回当前状态: %s", compose_project_id, _task_status(cleanup_task))
@@ -240,7 +265,7 @@ def stop_compose_project(data: Dict[str, Any]) -> Dict[str, Any]:
     stopped_ids = []
     destroy_tasks = []
     for container in containers:
-        task = submit_destroy_task(container.id)
+        task = submit_destroy_task(container.id, delete_image=delete_image)
         destroy_tasks.append(task)
         stopped_ids.append(container.id)
 
@@ -276,6 +301,7 @@ def stop_compose_project(data: Dict[str, Any]) -> Dict[str, Any]:
         "stopped_count": len(stopped_ids),
         "network_names": network_names,
         "network_cleanup_task": cleanup_task,
+        "delete_image": delete_image,
         "stop_time": datetime.now().isoformat(),
     }
 
@@ -291,24 +317,26 @@ def stop_any(data: Dict[str, Any]) -> Dict[str, Any]:
     if not entity_id:
         raise ValidationError("缺少 id 参数")
 
+    delete_image = bool(data.get("delete_image"))
+
     compose_containers = _find_compose_project_containers(entity_id)
     if compose_containers:
-        result = stop_compose_project({"compose_project_id": entity_id})
+        result = stop_compose_project({"compose_project_id": entity_id, "delete_image": delete_image})
         return {"kind": "compose_project", **result}
 
     compose_cleanup_task = get_compose_project_cleanup_task_status(entity_id)
     if _task_status(compose_cleanup_task) in {"pending", "running", "success", "failed"}:
-        result = stop_compose_project({"compose_project_id": entity_id})
+        result = stop_compose_project({"compose_project_id": entity_id, "delete_image": delete_image})
         return {"kind": "compose_project", **result}
 
     container = _resolve_managed_container(entity_id)
     if container is not None:
-        result = stop_container({"container_id": entity_id})
+        result = stop_container({"container_id": entity_id, "delete_image": delete_image})
         return {"kind": "container", **result}
 
     destroy_task = get_destroy_task_status(entity_id)
     if _task_status(destroy_task) in {"pending", "running", "success", "failed"}:
-        result = stop_container({"container_id": entity_id})
+        result = stop_container({"container_id": entity_id, "delete_image": delete_image})
         return {"kind": "container", **result}
 
     raise ManagedEntityNotFoundError(entity_id)
@@ -492,14 +520,14 @@ def renew_compose_project(data: Dict[str, Any], app_config: AppConfig = None) ->
 
 def renew_task(data: Dict[str, Any], app_config: AppConfig = None) -> Dict[str, Any]:
     """容器续期
-    
+
     Args:
         data: 包含container_id的字典
         app_config: 应用配置对象，默认使用全局配置
-        
+
     Returns:
         Dict[str, Any]: 包含容器续期信息的字典
-        
+
     Raises:
         ValidationError: 缺少container_id时抛出
         ContainerNotFoundError: 容器不存在时抛出
@@ -507,7 +535,7 @@ def renew_task(data: Dict[str, Any], app_config: AppConfig = None) -> Dict[str, 
     """
     if app_config is None:
         app_config = default_config
-    
+
     container_id = data.get("container_id")
     max_time = app_config.MAX_TIME
     max_renew_times = app_config.MAX_RENEW_TIMES
@@ -522,9 +550,9 @@ def renew_task(data: Dict[str, Any], app_config: AppConfig = None) -> Dict[str, 
     manager = get_container_manager()
     manager.renew(container_id, max_time, max_renew_times)
     current_count = manager.get_renew_count(container_id)
-    
+
     logger.info("容器 %s 续期成功，将在 %s 秒后销毁，续期次数: %s/%s", container_id, max_time, current_count, max_renew_times)
-    
+
     return {
         "container_id": container_id,
         "renewed_time": max_time,

@@ -1,55 +1,38 @@
 """容器构建和创建（路由入口，具体实现见 compose / single_container）。"""
-import os
 import logging
-from typing import Dict, Any
+import os
+from typing import Any, Dict
 
-from config.settings import config as default_config, AppConfig
+from config.settings import AppConfig
+from config.settings import config as default_config
 from services.container.compose import (
-    start_from_compose,
     _start_from_compose_streaming,
+    start_from_compose,
 )
 from services.container.single_container import (
-    start_from_dockerfile,
     _start_from_dockerfile_streaming,
+    start_from_dockerfile,
 )
 
 logger = logging.getLogger(__name__)
 
-def start_container_from_source(file_path: str, app_config: AppConfig = None, **params) -> Dict[str, Any]:
-    """根据文件类型选择相应的启动方式
-    
-    Args:
-        file_path: Docker配置文件路径
-        app_config: 应用配置对象，默认使用全局配置
-        **params: 容器启动参数
-        
-    Returns:
-        Dict[str, Any]: 容器信息字典
+
+def _is_compose_file(file_path: str) -> bool:
+    return str(file_path).endswith(('.yaml', '.yml'))
+
+
+def _build_source_args(file_path: str, params: Dict[str, Any]) -> Dict[str, Any]:
+    """把请求参数摊平成两条启动链路共用的入参。
+
+    compose 与 Dockerfile 分支原来各抄了一份参数映射，两边字段一旦写岔就会出现
+    "同步能过、流式过不了"这种只在 SSE 路径上复现的问题。
     """
-    if app_config is None:
-        app_config = default_config
-    
-    if file_path.endswith(('.yaml', '.yml')):
-        return start_from_compose(
-            file_path,
-            params['uid'],
-            params['max_time'],
-            params['env'],
-            resource_limits=params.get('resource_limits'),
-            app_config=app_config,
-            meta=params.get('meta'),
-            min_port=params.get('min_port'),
-            max_port=params.get('max_port'),
-            port_mappings=params.get('port_mappings'),
-            traffic_capture=params.get('traffic_capture'),
-        )
-    
     if 'path' in params:
         dockerfile_dir = params['path']
     else:
-        dockerfile_dir = os.path.dirname(file_path) if os.path.dirname(file_path) else '.'
-    
-    dockerfile_params = {
+        dockerfile_dir = os.path.dirname(file_path) or '.'
+
+    return {
         'path': dockerfile_dir,
         'uid': params['uid'],
         'cmd': params.get('cmd'),
@@ -64,7 +47,39 @@ def start_container_from_source(file_path: str, app_config: AppConfig = None, **
         'network': params.get('network'),
         'traffic_capture': params.get('traffic_capture'),
     }
-    return start_from_dockerfile(app_config=app_config, **dockerfile_params)
+
+
+def start_container_from_source(file_path: str, app_config: AppConfig = None, **params) -> Dict[str, Any]:
+    """根据文件类型选择相应的启动方式
+
+    Args:
+        file_path: Docker配置文件路径
+        app_config: 应用配置对象，默认使用全局配置
+        **params: 容器启动参数
+
+    Returns:
+        Dict[str, Any]: 容器信息字典
+    """
+    if app_config is None:
+        app_config = default_config
+
+    if _is_compose_file(file_path):
+        return start_from_compose(
+            file_path,
+            params['uid'],
+            params['max_time'],
+            params['env'],
+            resource_limits=params.get('resource_limits'),
+            app_config=app_config,
+            meta=params.get('meta'),
+            min_port=params.get('min_port'),
+            max_port=params.get('max_port'),
+            port_mappings=params.get('port_mappings'),
+            traffic_capture=params.get('traffic_capture'),
+        )
+
+    args = _build_source_args(file_path, params)
+    return start_from_dockerfile(app_config=app_config, **args)
 
 
 def start_container_from_source_streaming(file_path: str, app_config: AppConfig = None, **params):
@@ -76,7 +91,7 @@ def start_container_from_source_streaming(file_path: str, app_config: AppConfig 
     if app_config is None:
         app_config = default_config
 
-    if file_path.endswith(('.yaml', '.yml')):
+    if _is_compose_file(file_path):
         yield from _start_from_compose_streaming(
             file_path,
             params['uid'],
@@ -92,24 +107,5 @@ def start_container_from_source_streaming(file_path: str, app_config: AppConfig 
         )
         return
 
-    if 'path' in params:
-        dockerfile_dir = params['path']
-    else:
-        dockerfile_dir = os.path.dirname(file_path) if os.path.dirname(file_path) else '.'
-
-    dockerfile_params = {
-        'path': dockerfile_dir,
-        'uid': params['uid'],
-        'cmd': params.get('cmd'),
-        'min_port': params['min_port'],
-        'max_port': params['max_port'],
-        'max_time': params['max_time'],
-        'env': params.get('env', {}),
-        'tag': params.get('tag'),
-        'port_mappings': params.get('port_mappings'),
-        'resource_limits': params.get('resource_limits'),
-        'meta': params.get('meta'),
-        'network': params.get('network'),
-        'traffic_capture': params.get('traffic_capture'),
-    }
-    yield from _start_from_dockerfile_streaming(app_config=app_config, **dockerfile_params)
+    args = _build_source_args(file_path, params)
+    yield from _start_from_dockerfile_streaming(app_config=app_config, **args)

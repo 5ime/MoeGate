@@ -1,12 +1,22 @@
 """日志配置"""
 import json
 import logging
+import logging.handlers
 import os
+import queue
 import re
+import threading
 from datetime import datetime, timezone
+
 from config import config
 
 logger = logging.getLogger(__name__)
+
+# 写盘/终端输出放到独立线程：每条访问日志都同步写文件会在请求线程里排队，
+# 32 个 worker 线程撞同一个 handler 锁时，日志本身就成了限流器。
+_log_queue: "queue.Queue" = queue.Queue(-1)
+_queue_listener = None
+_listener_lock = threading.Lock()
 
 # 1KB / 10MB / 1G / 10MiB 都能解析；单位按首字母映射，避免旧实现把 "10M" 当成 10 字节。
 _LOG_SIZE_RE = re.compile(r"(\d+)\s*([KMGT]?)I?B?", re.IGNORECASE)
@@ -119,6 +129,48 @@ def _attach_filters(handler: logging.Handler) -> None:
     handler.addFilter(SanitizeLogFilter())
 
 
+def _stop_queue_listener() -> None:
+    """停掉上一个日志消费者（重复配置时不留孤儿线程）。"""
+    global _queue_listener
+    with _listener_lock:
+        listener = _queue_listener
+        _queue_listener = None
+    if listener is not None:
+        try:
+            listener.stop()
+        except Exception:
+            pass
+
+
+def flush_logging() -> None:
+    """把队列里剩余的日志写完并停止消费者线程（进程退出前调用）。"""
+    global _queue_listener
+    with _listener_lock:
+        listener = _queue_listener
+        _queue_listener = None
+    if listener is None:
+        return
+    try:
+        listener.stop()
+    except Exception:
+        pass
+
+
+def _start_queue_listener(handlers) -> None:
+    """启动消费者线程；handler 在这里才真正执行格式化与落盘。"""
+    global _queue_listener
+    _stop_queue_listener()
+    listener = logging.handlers.QueueListener(
+        _log_queue,
+        *handlers,
+        respect_handler_level=True,
+    )
+    listener.daemon = True
+    listener.start()
+    with _listener_lock:
+        _queue_listener = listener
+
+
 def _rotate_settings() -> tuple:
     max_bytes, valid = parse_log_max_size(config.LOG_MAX_SIZE)
     if not valid:
@@ -191,7 +243,6 @@ def configure_logging():
     handlers = []
     console_handler = logging.StreamHandler()
     console_handler.setFormatter(formatter)
-    _attach_filters(console_handler)
     handlers.append(console_handler)
 
     max_bytes, backup_count = _rotate_settings()
@@ -207,12 +258,17 @@ def configure_logging():
                 encoding='utf-8',
             )
             file_handler.setFormatter(formatter)
-            _attach_filters(file_handler)
             handlers.append(file_handler)
         except Exception as e:
             logger.warning("配置文件日志失败: %s，将只使用控制台日志", e)
 
-    logging.basicConfig(level=log_level, handlers=handlers, force=True)
+    # 过滤器（补 request_id / 清洗控制字符）必须留在调用线程这一侧，
+    # 否则 RequestContextFilter 在消费者线程里拿不到 Flask 请求上下文。
+    queue_handler = logging.handlers.QueueHandler(_log_queue)
+    _attach_filters(queue_handler)
+
+    logging.basicConfig(level=log_level, handlers=[queue_handler], force=True)
+    _start_queue_listener(handlers)
     for lib in ('docker', 'urllib3', 'requests'):
         logging.getLogger(lib).setLevel(logging.WARNING)
     logging.getLogger('werkzeug').setLevel(logging.WARNING if not config.DEBUG else logging.INFO)

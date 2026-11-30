@@ -1,14 +1,83 @@
 """容器创建公共辅助函数。"""
 import logging
-from typing import Dict, Any, Optional, List, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import docker
 
-from config.settings import config as default_config, AppConfig
+from config.settings import AppConfig
+from config.settings import config as default_config
+from infra.docker_retry import docker_call
 from services.container.port_manager import get_port_info
 from utils.creation_meta import build_creation_meta_labels
+from utils.port_utils import release_port
 
 logger = logging.getLogger(__name__)
+
+
+def release_reserved_ports(ports: Optional[List[int]]) -> None:
+    """释放端口预留（重复调用无副作用）。"""
+    for port in ports or []:
+        try:
+            release_port(int(port))
+        except Exception as exc:  # 释放失败只影响一次分配，不该掩盖真实错误
+            logger.debug("释放端口预留失败: %s, err=%s", port, exc)
+
+
+def _raise_launch_error(
+    wrap_error: Optional[Callable[[str], Exception]],
+    message: str,
+    exc: Exception,
+):
+    if wrap_error is None:
+        raise exc
+    raise wrap_error(message) from exc
+
+
+def launch_container(
+    client,
+    create_kwargs: Dict[str, Any],
+    *,
+    reserved_ports: Optional[List[int]] = None,
+    create_label: str = "创建容器",
+    start_label: str = "启动容器",
+    wrap_error: Optional[Callable[[str], Exception]] = None,
+    on_created: Optional[Callable[[Any], None]] = None,
+):
+    """创建并启动容器，统一处理端口预留回收与半成品清理。
+
+    这条链路原来在 compose 与单容器的五处分支里各写了一遍，端口回收的位置
+    还不一致（有的走 finally，有的在每个 except 里手写），漏掉一个分支就会把
+    端口占到预留 TTL 到期。收成一处后只有「成功」和「失败」两种出口。
+
+    Args:
+        wrap_error: 把底层异常转成业务异常（返回要抛出的异常实例）；None 表示原样抛出。
+        on_created: 启动成功后回调（compose 用它补网络/别名，单容器用它登记定时器）。
+    """
+    ports = list(reserved_ports or [])
+    try:
+        container = docker_call(
+            lambda: client.containers.create(**create_kwargs),
+            label=create_label,
+        )
+    except Exception as exc:
+        release_reserved_ports(ports)
+        _raise_launch_error(wrap_error, f"创建容器失败: {exc}", exc)
+
+    try:
+        docker_call(container.start, label=start_label)
+    except Exception as exc:
+        release_reserved_ports(ports)
+        try:
+            container.remove(force=True)
+        except Exception:
+            pass
+        _raise_launch_error(wrap_error, f"启动容器失败: {exc}", exc)
+
+    release_reserved_ports(ports)
+    if on_created is not None:
+        on_created(container)
+    return container
+
 
 def _extract_host_ports_from_bindings(ports: Dict[str, tuple]) -> List[int]:
     """提取端口绑定中的宿主机端口列表。"""
@@ -25,7 +94,7 @@ def _extract_host_ports_from_bindings(ports: Dict[str, tuple]) -> List[int]:
 
 def build_port_info(ports: Dict[str, tuple], container) -> Dict[str, str]:
     """从预期的端口映射或容器属性构建端口信息
-    
+
     优先使用创建参数中的 ports（可靠、无需等待容器网络就绪）；
     若无法获取，则回退到容器属性并在必要时 reload。
     """
@@ -40,7 +109,7 @@ def build_port_info(ports: Dict[str, tuple], container) -> Dict[str, str]:
             return port_info
     except Exception as e:
         logger.debug("从 ports 构建端口信息失败，将回退到容器属性: %s", e)
-    
+
     # 回退：从容器属性读取
     try:
         port_info = get_port_info(container) or {}
@@ -69,7 +138,7 @@ def _build_explicit_port_bindings(port_mappings: Optional[List[Tuple[str, int]]]
 
 def cleanup_existing_container(client, container_name: str):
     """清理已存在的同名容器
-    
+
     Args:
         client: Docker客户端对象
         container_name: 容器名称
@@ -117,7 +186,7 @@ def build_container_create_kwargs(
     traffic_capture: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """构建容器创建参数字典（公共函数）
-    
+
     Args:
         image: 镜像ID或标签
         name: 容器名称
@@ -125,19 +194,19 @@ def build_container_create_kwargs(
         command: 容器启动命令
         environment: 环境变量字典
         app_config: 应用配置对象
-        
+
     Returns:
         Dict[str, Any]: 容器创建参数字典
     """
     if app_config is None:
         app_config = default_config
-    
+
     labels = {
         "moegate.managed": "true",
         "moegate.container_name": name,
     }
     if ttl_seconds is not None and ttl_seconds > 0:
-        from utils.container_manager import ContainerManager, EXPIRES_AT_LABEL
+        from utils.container_manager import EXPIRES_AT_LABEL, ContainerManager
         labels[EXPIRES_AT_LABEL] = str(ContainerManager.compute_expires_at(ttl_seconds))
     if extra_labels:
         labels.update(extra_labels)
@@ -183,7 +252,7 @@ def build_container_create_kwargs(
                 logger.warning("设置网络别名失败，将只按容器名解析: %s", exc)
     elif network_mode:
         create_kwargs["network_mode"] = network_mode
-    
+
     effective_limits = resource_limits or {}
     memory_limit = effective_limits.get("memory_limit")
     if memory_limit is None:
@@ -212,6 +281,6 @@ def build_container_create_kwargs(
         create_kwargs["cap_add"] = [str(item) for item in cap_add if str(item).strip()]
     if cap_drop:
         create_kwargs["cap_drop"] = [str(item) for item in cap_drop if str(item).strip()]
-    
+
     return create_kwargs
 

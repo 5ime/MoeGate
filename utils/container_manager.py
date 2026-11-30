@@ -5,8 +5,10 @@ import logging
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import Dict, Optional, Callable, List, Any, Tuple
+from typing import Any, Callable, Dict, List, Optional
+
 from docker.models.containers import Container
+
 from config import config
 from core.exceptions import MaxRenewTimesExceededError
 from utils.lifecycle_store import LifecycleStore
@@ -22,6 +24,42 @@ _quota_thread_local = threading.local()
 # 否则一次慢删除会卡住后续所有容器的到期处理。
 _expiry_executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="moegate-expiry")
 
+# 调度线程没有待处理项时的唤醒间隔：纯粹兜底，正常靠 set() 唤醒
+_IDLE_WAIT_SEC = 1.0
+
+
+def _report_unhealthy(container: Container) -> None:
+    """reconcile 顺手检查靶机自身的健康状态。
+
+    容器 `restart_policy=no` 且平台不读 healthcheck，靶机崩了就是一条静默的
+    故障：学生打不开，平台侧毫无记录。这里只做"发现并告警"，不自动重启——
+    重启涉及重新注入 flag、重建取证 sidecar，属于语义决策，不该由巡检悄悄做。
+    """
+    try:
+        state = (container.attrs or {}).get("State") or {}
+        health = str((state.get("Health") or {}).get("Status") or "").lower()
+        status = str(state.get("Status") or getattr(container, "status", "") or "").lower()
+        exit_code = state.get("ExitCode")
+
+        unhealthy = health == "unhealthy" or (
+            status in {"exited", "dead"} and exit_code not in (None, 0)
+        )
+        if not unhealthy:
+            return
+
+        from utils.notify import notify_container_unhealthy
+
+        labels = ((container.attrs or {}).get("Config") or {}).get("Labels") or {}
+        notify_container_unhealthy(
+            str(container.id),
+            str(getattr(container, "name", "") or ""),
+            health=health,
+            exit_code=None if exit_code is None else int(exit_code),
+            owner=str(labels.get("moegate.owner") or ""),
+        )
+    except Exception as exc:  # pragma: no cover - 巡检不能因为告警失败而中断
+        logger.debug("检查容器健康状态失败: %s", exc)
+
 
 class ContainerManager:
     """容器管理器：缓存容器对象、管理到期销毁与续期。"""
@@ -33,11 +71,16 @@ class ContainerManager:
 
     def __init__(self):
         self._containers: Dict[str, Container] = {}
-        # 到期时间最小堆：(expires_at, seq, container_id)，配合单个定时器调度
+        # 到期时间最小堆：(expires_at, seq, container_id)，由单个调度线程消费
         self._expiry_heap: List[Any] = []
         self._expiry_seq = 0
-        self._timer: Optional[threading.Timer] = None
-        self._timer_generation = 0
+        # 调度线程：原来每次注册/续期都 cancel 一个 Timer 再新建一个，
+        # 一次 compose 建 6 台就是 6 次线程创建销毁。现在全进程只有一条调度线程，
+        # 靠 Event 计算下一个到期点，线程数与容器数彻底无关。
+        self._wake = threading.Event()
+        self._scheduler_thread: Optional[threading.Thread] = None
+        self._scheduler_running = False
+        self._scheduler_lock = threading.Lock()
         self._counts: Dict[str, int] = {}
         self._expires_at: Dict[str, int] = {}
         self._lifecycle_store = LifecycleStore(config.ALLOWED_BASE_DIR)
@@ -50,6 +93,7 @@ class ContainerManager:
         self._pending_count = 0
         self._reconcile_thread: Optional[threading.Thread] = None
         self._reconcile_running = False
+        self._reconcile_stop = threading.Event()
         self._reconcile_lock = threading.Lock()
 
     def register_destroy_callback(self, callback: Callable[[str], None]):
@@ -367,16 +411,65 @@ class ContainerManager:
         self.set_timer(container.id, max_time, container_name=container.name, metadata=metadata)
 
     def _register_expiry(self, container_id: str, expires_at: int):
-        """登记一个到期时间点。
+        """登记一个到期时间点并唤醒调度线程。
 
-        所有容器的到期时间落在同一个最小堆里，进程内只保留**一个**定时器指向
-        最早到期的那个。原来每个容器一个 `threading.Timer`，几百台靶机就是几百个
-        常驻线程；改成单定时器后线程占用与容器数无关。
+        所有容器的到期时间落在同一个最小堆里，全进程只有一条调度线程在等堆顶。
+        原来每个容器一个 `threading.Timer`，几百台靶机就是几百个常驻线程；
+        改成单线程 + Event 后，线程占用与容器数无关，也没有 Timer 反复创建销毁。
         """
         with self._timers_lock:
             heapq.heappush(self._expiry_heap, (int(expires_at), self._expiry_seq, container_id))
             self._expiry_seq += 1
-        self._schedule_next_expiry()
+        self._ensure_scheduler()
+        self._wake.set()
+
+    def _ensure_scheduler(self) -> None:
+        thread = self._scheduler_thread
+        if thread is not None and thread.is_alive():
+            return
+        with self._scheduler_lock:
+            thread = self._scheduler_thread
+            if thread is not None and thread.is_alive():
+                return
+            self._scheduler_running = True
+            thread = threading.Thread(
+                target=self._scheduler_loop,
+                daemon=True,
+                name="ContainerExpiryScheduler",
+            )
+            self._scheduler_thread = thread
+            thread.start()
+
+    def _scheduler_loop(self) -> None:
+        while self._scheduler_running:
+            # 先清再算：清空之后到达的 set() 会留在 Event 上，
+            # 下一轮 wait 立刻返回并重新计算，不会漏掉刚登记的更早到期项。
+            self._wake.clear()
+            delay = self._seconds_until_next_expiry()
+            if delay is None:
+                self._wake.wait(_IDLE_WAIT_SEC)
+                continue
+            if delay > 0:
+                self._wake.wait(delay)
+                continue
+            self._drain_due_expiries()
+
+    def _seconds_until_next_expiry(self) -> Optional[float]:
+        """距离堆顶有效到期项的秒数；堆为空时返回 None。"""
+        with self._timers_lock:
+            self._prune_stale_expiries_locked()
+            if not self._expiry_heap:
+                return None
+            expires_at = int(self._expiry_heap[0][0])
+        return float(expires_at) - time.time()
+
+    def _prune_stale_expiries_locked(self) -> None:
+        """丢掉堆顶已经失效的条目（续期/销毁/取消都会让旧条目失效）。"""
+        while self._expiry_heap:
+            expires_at, _seq, container_id = self._expiry_heap[0]
+            if self._expires_at.get(container_id) == expires_at:
+                break
+            heapq.heappop(self._expiry_heap)
 
     def _pop_due_expiry(self):
         """弹出堆中仍然有效的到期项；返回 (container_id, expires_at) 或 None。"""
@@ -394,44 +487,8 @@ class ContainerManager:
                 return container_id, expires_at
         return None
 
-    def _schedule_next_expiry(self):
-        """只保留一个定时器，始终指向堆中最早到期的容器。"""
-        with self._timers_lock:
-            # 递增代号：并发重调度时，旧定时器到点后发现自己已过期就直接退出，
-            # 避免留下多余的常驻线程
-            self._timer_generation += 1
-            generation = self._timer_generation
-
-            timer = self._timer
-            if timer is not None:
-                timer.cancel()
-                self._timer = None
-
-            # 先清掉堆顶的失效条目
-            while self._expiry_heap:
-                expires_at, _seq, container_id = self._expiry_heap[0]
-                if self._expires_at.get(container_id) == expires_at:
-                    break
-                heapq.heappop(self._expiry_heap)
-
-            if not self._expiry_heap:
-                return
-
-            expires_at, _seq, _container_id = self._expiry_heap[0]
-            delay = max(0.0, float(expires_at) - time.time())
-            timer = threading.Timer(delay, self._on_expiry_tick, args=[generation])
-            timer.daemon = True
-            self._timer = timer
-            timer.start()
-
-    def _on_expiry_tick(self, generation: int):
-        """定时器到点：处理所有已到期的容器并重新调度下一个。
-
-        真正的销毁交给线程池执行，避免一次 Docker 删除卡住整个到期调度。
-        """
-        with self._timers_lock:
-            if generation != self._timer_generation:
-                return
+    def _drain_due_expiries(self) -> None:
+        """把已到期的容器交给执行池，销毁不占用调度线程。"""
         try:
             while True:
                 due = self._pop_due_expiry()
@@ -441,8 +498,14 @@ class ContainerManager:
                 _expiry_executor.submit(self._trigger_destroy, container_id)
         except Exception as exc:  # pragma: no cover - 防御性分支
             logger.error("处理容器到期时发生错误: %s", exc)
-        finally:
-            self._schedule_next_expiry()
+
+    def stop_scheduler(self) -> None:
+        """停止到期调度线程（进程退出前调用）。"""
+        self._scheduler_running = False
+        self._wake.set()
+        thread = self._scheduler_thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=2)
 
     def set_timer(
         self,
@@ -501,20 +564,15 @@ class ContainerManager:
         # 移掉到期时间即可让堆里的旧条目失效（惰性删除），无需在堆中查找
         with self._lifecycle_lock:
             self._expires_at.pop(container_id, None)
-        self._schedule_next_expiry()
+        self._wake.set()
 
     def cancel_all_timers(self):
         """取消所有到期销毁定时器。"""
         with self._timers_lock:
-            if self._timer is not None:
-                try:
-                    self._timer.cancel()
-                except Exception:
-                    pass
-                self._timer = None
             self._expiry_heap.clear()
         with self._lifecycle_lock:
             self._expires_at.clear()
+        self._wake.set()
 
     def get_renew_count(self, container_id: str) -> int:
         """获取续期次数。"""
@@ -583,6 +641,7 @@ class ContainerManager:
                 seen_ids.add(container_id)
                 self.add_container(container_id, container, consume_reservation=False)
                 self.restore_timer_from_container(container)
+                _report_unhealthy(container)
 
             sync_host_ports_from_docker(collect_host_ports_from_containers(managed))
 
@@ -611,16 +670,17 @@ class ContainerManager:
                 self.reconcile_managed_containers()
             except Exception as exc:
                 logger.error("容器到期 reconcile 循环错误: %s", exc)
-            for _ in range(interval):
-                if not self._reconcile_running:
-                    break
-                time.sleep(1)
+            # 原来用 range(interval) + sleep(1) 轮询停止标志，一轮扫 60 次；
+            # Event.wait 让停止信号立即生效，也不再空转。
+            if self._reconcile_stop.wait(interval):
+                break
 
     def start_reconcile_worker(self):
         """启动后台 reconcile 线程（启动时重建定时器 + 周期性校验）。"""
         with self._reconcile_lock:
             if self._reconcile_running:
                 return
+            self._reconcile_stop.clear()
             self._reconcile_running = True
             self._reconcile_thread = threading.Thread(
                 target=self._reconcile_loop,
@@ -634,6 +694,7 @@ class ContainerManager:
         """停止后台 reconcile 线程。"""
         with self._reconcile_lock:
             self._reconcile_running = False
+            self._reconcile_stop.set()
             thread = self._reconcile_thread
         if thread and thread.is_alive():
             thread.join(timeout=5)

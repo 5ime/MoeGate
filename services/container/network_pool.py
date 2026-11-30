@@ -7,7 +7,8 @@ from typing import Any, Dict, List, Optional, Tuple
 import docker
 from docker.types import IPAMConfig, IPAMPool
 
-from config.settings import config as default_config, AppConfig
+from config.settings import AppConfig
+from config.settings import config as default_config
 from core.exceptions import DockerConnectionError, NetworkProvisionError
 from infra.docker_retry import docker_call
 from utils.docker_image import extract_docker_error_message
@@ -157,12 +158,28 @@ def extract_network_subnets(network) -> List[ipaddress._BaseNetwork]:
     return subnets
 
 
+def list_occupied_subnets(client) -> List[ipaddress._BaseNetwork]:
+    """一次性取回宿主机上所有已占用子网。
+
+    一次 compose 启动往往要建好几个网络，每个网络都全量 list 一遍纯属浪费；
+    这里取一次，调用方把新建的子网追加进去继续复用。
+    """
+    occupied: List[ipaddress._BaseNetwork] = []
+    try:
+        for network in client.networks.list():
+            occupied.extend(extract_network_subnets(network))
+    except Exception as exc:
+        logger.warning("列出宿主机网络失败，将按无占用处理: %s", exc)
+    return occupied
+
+
 def find_available_compose_subnet(
     client,
     compose_project_id: str,
     network_key: str,
     app_config: AppConfig = None,
     excluded_subnets: Optional[set] = None,
+    occupied: Optional[List[ipaddress._BaseNetwork]] = None,
 ) -> ipaddress.IPv4Network:
     managed_pool, managed_prefix = get_compose_managed_subnet_config(app_config)
     candidates = tuple(managed_pool.subnets(new_prefix=managed_prefix))
@@ -170,10 +187,8 @@ def find_available_compose_subnet(
         raise NetworkProvisionError("未配置可用的 Compose 网络地址池")
 
     excluded = {str(item) for item in (excluded_subnets or set())}
-
-    occupied: List[ipaddress._BaseNetwork] = []
-    for network in client.networks.list():
-        occupied.extend(extract_network_subnets(network))
+    if occupied is None:
+        occupied = list_occupied_subnets(client)
 
     seed = f"{compose_project_id}:{network_key}".encode("utf-8", errors="ignore")
     start_index = int.from_bytes(hashlib.sha256(seed).digest()[:8], "big") % len(candidates)
@@ -189,26 +204,6 @@ def find_available_compose_subnet(
     raise NetworkProvisionError(
         f"MoeGate Compose 受管网络地址池 {managed_pool} 已耗尽，请删除未使用的 Compose 项目后重试。"
     )
-
-
-def build_managed_compose_network_ipam(
-    client,
-    compose_project_id: str,
-    network_key: str,
-    cfg: Dict[str, Any],
-    app_config: AppConfig = None,
-):
-    explicit_ipam = extract_compose_network_ipam(cfg)
-    if explicit_ipam is not None:
-        return explicit_ipam
-
-    driver = str(cfg.get("driver") or "bridge").strip().lower()
-    if driver and driver != "bridge":
-        return None
-
-    subnet = find_available_compose_subnet(client, compose_project_id, network_key, app_config=app_config)
-    gateway = str(next(subnet.hosts(), subnet.network_address))
-    return build_ipam_config(str(subnet), gateway)
 
 
 def prune_unused_managed_networks(client, exclude_names: Optional[List[str]] = None) -> List[str]:
@@ -289,8 +284,14 @@ def create_compose_network(
     compose_project_id: str,
     network_key: str,
     app_config: AppConfig = None,
-):
-    """创建 Compose 网络，支持在子网冲突时自动换段重试。"""
+    occupied: Optional[List[ipaddress._BaseNetwork]] = None,
+) -> Optional[ipaddress._BaseNetwork]:
+    """创建 Compose 网络，支持在子网冲突时自动换段重试。
+
+    Returns:
+        实际分配到的子网（非 bridge 驱动或显式 IPAM 时返回 None），
+        供调用方追加到占用列表，避免下一个网络重复探测同一个子网。
+    """
     driver = str(cfg.get("driver") or "bridge")
     base_create_kwargs = build_compose_network_kwargs(cfg, compose_project_id)
 
@@ -308,7 +309,7 @@ def create_compose_network(
                 lambda: client.networks.create(resolved_name, **base_create_kwargs),
                 label="创建 Compose 网络",
             )
-            return
+            return None
         except docker.errors.APIError as exc:
             raise NetworkProvisionError(f"创建 Compose 网络失败: {extract_docker_error_message(exc)}")
 
@@ -321,6 +322,7 @@ def create_compose_network(
             network_key,
             app_config=app_config,
             excluded_subnets=overlap_candidates,
+            occupied=occupied,
         )
         gateway = str(next(subnet.hosts(), subnet.network_address))
 
@@ -328,11 +330,12 @@ def create_compose_network(
         create_kwargs["ipam"] = build_ipam_config(str(subnet), gateway)
 
         try:
+            # 显式绑定本次的子网/参数：闭包若引用循环变量，重试期间读到的是别的那个。
             docker_call(
-                lambda: client.networks.create(resolved_name, **create_kwargs),
+                lambda name=resolved_name, kwargs=create_kwargs: client.networks.create(name, **kwargs),
                 label="创建 Compose 受管网络",
             )
-            return
+            return subnet
         except docker.errors.APIError as exc:
             if is_network_pool_overlap_error(exc):
                 overlap_candidates.add(str(subnet))
@@ -383,6 +386,8 @@ def ensure_compose_networks(
 
     mapping: Dict[str, str] = {}
     created_networks: List[str] = []
+    # 整轮只查一次宿主机已占用子网；新建的追加进去，后面的网络不必再全量 list
+    occupied = list_occupied_subnets(client)
     for network_key, network_cfg in networks.items():
         cfg = network_cfg if isinstance(network_cfg, dict) else {}
         external_cfg = cfg.get("external")
@@ -409,7 +414,17 @@ def ensure_compose_networks(
         if existing:
             continue
 
-        create_compose_network(client, resolved_name, cfg, compose_project_id, str(network_key), app_config=app_config)
+        allocated = create_compose_network(
+            client,
+            resolved_name,
+            cfg,
+            compose_project_id,
+            str(network_key),
+            app_config=app_config,
+            occupied=occupied,
+        )
+        if allocated is not None:
+            occupied.append(allocated)
         created_networks.append(resolved_name)
 
     return mapping, created_networks

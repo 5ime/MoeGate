@@ -3,6 +3,7 @@ import logging
 import threading
 import time
 from typing import List, Optional, Tuple
+
 import docker
 
 logger = logging.getLogger(__name__)
@@ -67,10 +68,19 @@ def _check_client_health(client: docker.DockerClient) -> bool:
 def ensure_client() -> Optional[docker.DockerClient]:
     """确保Docker客户端可用（线程安全，带自动重连）。
 
-    整个取值过程在锁内完成，避免在检查与返回之间客户端被其他线程替换。
-    替换下来的客户端进入退役队列延迟关闭，不会破坏并发请求持有的引用。
+    这是全项目最热的入口：57 处调用点，一次创建请求要穿好几次。绝大多数调用
+    只是"取一个还健康的客户端"，所以先走无锁快路径——只有客户端为空或到了
+    健康检查周期才进锁。在锁内 ping 会让 32 个 worker 线程在这条路径上排队，
+    而 ping 是一次真实的 socket 往返。
+
+    退役客户端有 60 秒宽限期才 close，因此快路径读到刚被替换掉的引用也不会
+    出现 "client is closed"。
     """
     global _client, _last_ping_time
+
+    current = _client
+    if current is not None and (time.time() - _last_ping_time) <= _ping_interval:
+        return current
 
     with _client_lock:
         current_time = time.time()

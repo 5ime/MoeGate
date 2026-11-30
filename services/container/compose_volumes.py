@@ -1,10 +1,13 @@
 """Compose bind mount 解析与路径校验。"""
+import logging
 import os
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Tuple
 
 from core.exceptions import InvalidPathError, ValidationError
 from services.container.compose_policy import blocked_volume_reason
 from utils.path_validator import validate_path
+
+logger = logging.getLogger(__name__)
 
 
 def _is_bind_source(source: str) -> bool:
@@ -48,6 +51,31 @@ def _parse_volume_entry(item: Any) -> Tuple[str, str, str]:
     raise ValidationError(f"volume 配置格式无效: {item!r}")
 
 
+def _maybe_create_bind_dir(candidate: str) -> bool:
+    """按 docker compose 的语义补齐缺失的目录型 bind 源。
+
+    `docker compose` 遇到不存在的 bind 源会自己建一个空目录，所以 `- ./data:/data`
+    在样例里随处可见。MoeGate 之前直接报"路径不存在"，等于凭空多了一条部署要求。
+    这里只补没有扩展名的路径：`./data`、`./logs`、`./nginx` 这类几乎必然是目录；
+    而 `./flag.txt` 这种带后缀的缺失更像配置写错，报错比默默建一个同名目录更有用。
+    """
+    if os.path.splitext(os.path.basename(candidate))[1]:
+        return False
+    parent = os.path.dirname(candidate)
+    try:
+        # 父目录必须本来就在允许目录内，不能靠 mkdir 把路径探出去
+        validate_path(parent)
+    except InvalidPathError:
+        return False
+    try:
+        os.makedirs(candidate, exist_ok=True)
+    except OSError as exc:
+        logger.debug("创建 bind 源目录失败: %s, err=%s", candidate, exc)
+        return False
+    logger.info("bind 源目录不存在，已按 compose 语义创建: %s", candidate)
+    return True
+
+
 def _resolve_bind_source(source: str, compose_dir: str) -> str:
     text = str(source or "").strip()
     if os.path.isabs(text):
@@ -57,7 +85,9 @@ def _resolve_bind_source(source: str, compose_dir: str) -> str:
     try:
         return validate_path(candidate)
     except InvalidPathError as exc:
-        raise ValidationError(str(exc)) from exc
+        if not _maybe_create_bind_dir(candidate):
+            raise ValidationError(str(exc)) from exc
+    return validate_path(candidate)
 
 
 def resolve_compose_service_volumes(

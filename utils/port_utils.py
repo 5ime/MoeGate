@@ -2,8 +2,8 @@
 
 import logging
 import random
-import threading
 import socket
+import threading
 import time
 from typing import Dict, Optional, Set
 
@@ -48,10 +48,10 @@ def collect_host_ports_from_containers(containers) -> Set[int]:
 
 def _collect_used_ports(containers: dict) -> Set[int]:
     """收集已使用的端口
-    
+
     Args:
         containers: 当前容器字典
-        
+
     Returns:
         Set[int]: 已使用的端口集合
     """
@@ -63,6 +63,16 @@ def _collect_used_ports(containers: dict) -> Set[int]:
         logger.warning("收集已使用端口时出错: %s", e)
 
     return used_ports
+
+
+def collect_used_ports(containers: dict) -> Set[int]:
+    """对外暴露的已用端口快照。
+
+    一次 compose 启动要连续分配多个端口。`containers` 在整轮分配期间是不变的，
+    把这份快照算一次传进 `find_available_port`，就不必每分配一个端口都在全局锁里
+    把全部容器 attrs 重新扫一遍。
+    """
+    return _collect_used_ports(containers or {})
 
 
 def _check_port_available(port: int) -> bool:
@@ -82,12 +92,17 @@ def _check_port_available(port: int) -> bool:
                 pass
 
 
-def _reserve_candidate(min_port: int, max_port: int, containers: dict, tried: Set[int]) -> Optional[int]:
+def _reserve_candidate(
+    min_port: int,
+    max_port: int,
+    base_used: Set[int],
+    tried: Set[int],
+) -> Optional[int]:
     """在锁内挑一个候选端口并登记预留（不做 syscall）。"""
     with _port_allocation_lock:
         _prune_reservations()
 
-        used_ports = _collect_used_ports(containers)
+        used_ports = set(base_used)
         used_ports.update(_synced_host_ports)
         used_ports.update(_allocating_ports)
         used_ports.update(_blocked_ports)
@@ -117,7 +132,8 @@ def find_available_port(
     min_port: int,
     max_port: int,
     containers: dict,
-    max_attempts: int = 100
+    max_attempts: int = 100,
+    used_ports: Optional[Set[int]] = None,
 ) -> Optional[int]:
     """寻找可用端口（线程安全，带端口冲突检测）
 
@@ -130,6 +146,7 @@ def find_available_port(
         max_port: 最大端口号
         containers: 当前容器字典
         max_attempts: 最大尝试次数，默认100次
+        used_ports: 预先算好的已用端口快照（批量分配时复用，省掉重复扫描）
 
     Returns:
         Optional[int]: 可用端口号或None
@@ -138,12 +155,15 @@ def find_available_port(
         logger.error("端口范围无效: %s >= %s", min_port, max_port)
         return None
 
+    if used_ports is None:
+        used_ports = _collect_used_ports(containers)
+
     port_range_size = max_port - min_port + 1
     attempts = max(1, min(int(max_attempts), port_range_size))
     tried: Set[int] = set()
 
     for _ in range(attempts):
-        port = _reserve_candidate(min_port, max_port, containers, tried)
+        port = _reserve_candidate(min_port, max_port, used_ports, tried)
         if port is None:
             return None
 

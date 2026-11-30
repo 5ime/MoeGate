@@ -4,18 +4,17 @@ import random
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
-import docker
-
-from config.settings import AppConfig, config as default_config
+from config.settings import AppConfig
+from config.settings import config as default_config
 from core.exceptions import DockerConnectionError, ImageBuildError, PortUnavailableError
 from infra.docker import ensure_client
-from infra.docker_retry import docker_call
 from services.container.container_create import (
     _build_explicit_port_bindings,
     _extract_host_ports_from_bindings,
     build_container_create_kwargs,
     build_port_info,
     cleanup_existing_container,
+    launch_container,
 )
 from services.container.image_workflow import (
     build_or_get_image,
@@ -26,7 +25,6 @@ from services.container.image_workflow import (
 from services.container.port_manager import get_container_ports
 from utils.container_manager import get_container_manager
 from utils.docker_image import resolve_image_reference
-from utils.port_utils import release_port
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +38,99 @@ __all__ = [
     "start_from_dockerfile",
     "_start_from_dockerfile_streaming",
 ]
+
+
+def _resolve_container_ports(
+    image_obj,
+    port_mappings: Optional[List[Tuple[str, int]]],
+    min_port: int,
+    max_port: int,
+    app_config: AppConfig,
+) -> Dict[str, tuple]:
+    """确定端口绑定：显式映射优先，否则从端口池分配。"""
+    if port_mappings:
+        return _build_explicit_port_bindings(port_mappings)
+    try:
+        return get_container_ports(image_obj, min_port, max_port, app_config)
+    except PortUnavailableError:
+        raise PortUnavailableError(f"端口范围 {min_port}-{max_port} 内没有可用端口")
+    except Exception as exc:
+        logger.error("获取容器端口失败: %s", exc)
+        raise ImageBuildError(f"获取容器端口失败: {str(exc)}")
+
+
+def _launch_single_container(
+    client,
+    *,
+    image_id: str,
+    container_name: str,
+    ports: Dict[str, tuple],
+    cmd: Optional[str],
+    env: Dict,
+    network: Optional[str],
+    resource_limits: Optional[Dict[str, Any]],
+    app_config: AppConfig,
+    max_time: int,
+    meta: Optional[Dict[str, Any]],
+    traffic_capture: Optional[bool],
+    meta_defaults: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """建容器 → 起容器 → 登记到期 → 拼响应（同步与流式共用）。"""
+    cleanup_existing_container(client, container_name)
+    create_kwargs = build_container_create_kwargs(
+        image=image_id,
+        name=container_name,
+        ports=ports,
+        command=cmd,
+        environment=env,
+        network=network,
+        network_mode=None if network else "bridge",
+        resource_limits=resource_limits,
+        app_config=app_config,
+        ttl_seconds=max_time,
+        creation_meta=meta,
+        traffic_capture=traffic_capture,
+    )
+
+    manager = get_container_manager()
+    creation_meta = dict(meta or {})
+    creation_meta.setdefault("container_uuid", container_name)
+    for key, value in (meta_defaults or {}).items():
+        if value:
+            creation_meta.setdefault(key, value)
+
+    def _register(container):
+        manager.register_container(container, max_time, metadata=creation_meta)
+
+    container = launch_container(
+        client,
+        create_kwargs,
+        reserved_ports=_extract_host_ports_from_bindings(ports),
+        wrap_error=ImageBuildError,
+        on_created=_register,
+    )
+
+    port_info = build_port_info(ports, container)
+    logger.debug("容器 %s 端口信息: %s", container_name, port_info)
+    return {
+        "container_id": container.id,
+        "container_name": container_name,
+        "container_uuid": container_name,
+        "start_time": datetime.now().isoformat(),
+        "ports": port_info,
+    }
+
+
+def _source_meta_defaults(
+    app_config: AppConfig,
+    resolved_image: Optional[str],
+    path: Optional[str] = None,
+) -> Dict[str, Any]:
+    defaults: Dict[str, Any] = {"source_path": path} if path else {"source_image": resolved_image}
+    image_source = getattr(app_config, "IMAGE_SOURCE", None)
+    if path is None and image_source:
+        defaults["source_image_source"] = image_source
+    return defaults
 
 
 def start_from_image(
@@ -66,81 +157,24 @@ def start_from_image(
     if not client:
         raise DockerConnectionError("Docker客户端不可用")
 
-    image_source = getattr(app_config, "IMAGE_SOURCE", None)
     resolved_image, image_obj = ensure_image_available(image, app_config=app_config, client=client)
+    ports = _resolve_container_ports(image_obj, port_mappings, min_port, max_port, app_config)
 
-    if port_mappings:
-        ports = _build_explicit_port_bindings(port_mappings)
-    else:
-        try:
-            ports = get_container_ports(image_obj, min_port, max_port, app_config)
-        except PortUnavailableError:
-            raise PortUnavailableError(f"端口范围 {min_port}-{max_port} 内没有可用端口")
-        except Exception as e:
-            raise ImageBuildError(f"获取容器端口失败: {str(e)}")
-
-    container_name = uid
-    cleanup_existing_container(client, container_name)
-
-    create_kwargs = build_container_create_kwargs(
-        image=image_obj.id,
-        name=container_name,
+    return _launch_single_container(
+        client,
+        image_id=image_obj.id,
+        container_name=uid,
         ports=ports,
-        command=cmd,
-        environment=env,
+        cmd=cmd,
+        env=env,
         network=network,
-        network_mode=None if network else "bridge",
         resource_limits=resource_limits,
         app_config=app_config,
-        ttl_seconds=max_time,
-        creation_meta=meta,
+        max_time=max_time,
+        meta=meta,
         traffic_capture=traffic_capture,
+        meta_defaults=_source_meta_defaults(app_config, resolved_image),
     )
-
-    reserved_ports = _extract_host_ports_from_bindings(ports)
-
-    try:
-        container = docker_call(
-            lambda: client.containers.create(**create_kwargs), label="创建容器"
-        )
-    except docker.errors.APIError as e:
-        for reserved_port in reserved_ports:
-            release_port(reserved_port)
-        raise ImageBuildError(f"创建容器失败: {e}")
-    except Exception as e:
-        for reserved_port in reserved_ports:
-            release_port(reserved_port)
-        raise ImageBuildError(f"创建容器失败: {e}")
-
-    try:
-        docker_call(container.start, label="启动容器")
-        for reserved_port in reserved_ports:
-            release_port(reserved_port)
-    except Exception as e:
-        for reserved_port in reserved_ports:
-            release_port(reserved_port)
-        try:
-            container.remove(force=True)
-        except Exception:
-            pass
-        raise ImageBuildError(f"启动容器失败: {e}")
-
-    manager = get_container_manager()
-    creation_meta = dict(meta or {})
-    creation_meta.setdefault("source_image", resolved_image)
-    if image_source:
-        creation_meta.setdefault("source_image_source", image_source)
-    creation_meta.setdefault("container_uuid", container_name)
-    manager.register_container(container, max_time, metadata=creation_meta)
-
-    port_info = build_port_info(ports, container)
-    return {
-        "container_id": container.id,
-        "container_name": container_name,
-        "container_uuid": container_name,
-        "start_time": datetime.now().isoformat(),
-        "ports": port_info,
-    }
 
 
 def start_from_image_streaming(
@@ -185,75 +219,28 @@ def start_from_image_streaming(
 
     if port_mappings:
         yield "镜像就绪，正在应用固定端口映射..."
-        ports = _build_explicit_port_bindings(port_mappings)
     else:
         yield "镜像就绪，正在分配端口..."
-        try:
-            ports = get_container_ports(image_obj, min_port, max_port, app_config)
-        except PortUnavailableError:
-            raise PortUnavailableError(f"端口范围 {min_port}-{max_port} 内没有可用端口")
-        except Exception as e:
-            raise ImageBuildError(f"获取容器端口失败: {str(e)}")
-
-    container_name = uid
-    cleanup_existing_container(client, container_name)
-    create_kwargs = build_container_create_kwargs(
-        image=image_obj.id,
-        name=container_name,
-        ports=ports,
-        command=cmd,
-        environment=env,
-        network=network,
-        network_mode=None if network else "bridge",
-        resource_limits=resource_limits,
-        app_config=app_config,
-        ttl_seconds=max_time,
-        creation_meta=meta,
-        traffic_capture=traffic_capture,
-    )
-    reserved_ports = _extract_host_ports_from_bindings(ports)
+    ports = _resolve_container_ports(image_obj, port_mappings, min_port, max_port, app_config)
 
     yield "正在创建容器..."
-    try:
-        container = docker_call(
-            lambda: client.containers.create(**create_kwargs), label="创建容器"
-        )
-    except Exception as e:
-        for p in reserved_ports:
-            release_port(p)
-        raise ImageBuildError(f"创建容器失败: {e}")
-
-    yield "正在启动容器..."
-    try:
-        docker_call(container.start, label="启动容器")
-        for p in reserved_ports:
-            release_port(p)
-    except Exception as e:
-        for p in reserved_ports:
-            release_port(p)
-        try:
-            container.remove(force=True)
-        except Exception:
-            pass
-        raise ImageBuildError(f"启动容器失败: {e}")
-
-    manager = get_container_manager()
-    creation_meta = dict(meta or {})
-    creation_meta.setdefault("source_image", resolved_image)
-    if image_source:
-        creation_meta.setdefault("source_image_source", image_source)
-    creation_meta.setdefault("container_uuid", container_name)
-    manager.register_container(container, max_time, metadata=creation_meta)
-
-    port_info = build_port_info(ports, container)
+    result = _launch_single_container(
+        client,
+        image_id=image_obj.id,
+        container_name=uid,
+        ports=ports,
+        cmd=cmd,
+        env=env,
+        network=network,
+        resource_limits=resource_limits,
+        app_config=app_config,
+        max_time=max_time,
+        meta=meta,
+        traffic_capture=traffic_capture,
+        meta_defaults=_source_meta_defaults(app_config, resolved_image),
+    )
     yield "容器启动成功"
-    yield {
-        "container_id": container.id,
-        "container_name": container_name,
-        "container_uuid": container_name,
-        "start_time": datetime.now().isoformat(),
-        "ports": port_info,
-    }
+    yield result
 
 
 def start_from_dockerfile(
@@ -281,83 +268,23 @@ def start_from_dockerfile(
         raise DockerConnectionError("Docker客户端不可用")
 
     image = build_or_get_image(path, tag)
+    ports = _resolve_container_ports(image, port_mappings, min_port, max_port, app_config)
 
-    if port_mappings:
-        ports = _build_explicit_port_bindings(port_mappings)
-    else:
-        try:
-            ports = get_container_ports(image, min_port, max_port, app_config)
-        except PortUnavailableError:
-            raise PortUnavailableError(f"端口范围 {min_port}-{max_port} 内没有可用端口")
-        except Exception as e:
-            logger.error("获取容器端口失败: %s", e)
-            raise ImageBuildError(f"获取容器端口失败: {str(e)}")
-
-    container_name = uid
-    cleanup_existing_container(client, container_name)
-
-    create_kwargs = build_container_create_kwargs(
-        image=image.id,
-        name=container_name,
+    return _launch_single_container(
+        client,
+        image_id=image.id,
+        container_name=uid,
         ports=ports,
-        command=cmd,
-        environment=env,
+        cmd=cmd,
+        env=env,
         network=network,
-        network_mode=None if network else "bridge",
         resource_limits=resource_limits,
         app_config=app_config,
-        ttl_seconds=max_time,
-        creation_meta=meta,
+        max_time=max_time,
+        meta=meta,
         traffic_capture=traffic_capture,
+        meta_defaults=_source_meta_defaults(app_config, None, path=path),
     )
-
-    reserved_ports = _extract_host_ports_from_bindings(ports)
-
-    try:
-        container = docker_call(
-            lambda: client.containers.create(**create_kwargs), label="创建容器"
-        )
-    except docker.errors.APIError as e:
-        for reserved_port in reserved_ports:
-            release_port(reserved_port)
-        logger.error("创建容器失败: %s", e)
-        raise ImageBuildError(f"创建容器失败: {e}")
-    except Exception as e:
-        for reserved_port in reserved_ports:
-            release_port(reserved_port)
-        logger.error("创建容器时发生未知错误: %s", e)
-        raise ImageBuildError(f"创建容器失败: {e}")
-
-    try:
-        docker_call(container.start, label="启动容器")
-        for reserved_port in reserved_ports:
-            release_port(reserved_port)
-    except (docker.errors.APIError, Exception) as e:
-        for reserved_port in reserved_ports:
-            release_port(reserved_port)
-        logger.error("启动容器失败: %s", e)
-        try:
-            container.remove(force=True)
-        except Exception:
-            pass
-        raise ImageBuildError(f"启动容器失败: {e}")
-
-    manager = get_container_manager()
-    creation_meta = dict(meta or {})
-    creation_meta.setdefault("source_path", path)
-    creation_meta.setdefault("container_uuid", container_name)
-    manager.register_container(container, max_time, metadata=creation_meta)
-
-    port_info = build_port_info(ports, container)
-    logger.debug("最终端口信息: %s", port_info)
-
-    return {
-        "container_id": container.id,
-        "container_name": container_name,
-        "container_uuid": container_name,
-        "start_time": datetime.now().isoformat(),
-        "ports": port_info,
-    }
 
 
 def _start_from_dockerfile_streaming(
@@ -399,72 +326,25 @@ def _start_from_dockerfile_streaming(
 
     if port_mappings:
         yield "镜像就绪，正在应用固定端口映射..."
-        ports = _build_explicit_port_bindings(port_mappings)
     else:
         yield "镜像就绪，正在分配端口..."
-        try:
-            ports = get_container_ports(image, min_port, max_port, app_config)
-        except PortUnavailableError:
-            raise PortUnavailableError(f"端口范围 {min_port}-{max_port} 内没有可用端口")
-        except Exception as e:
-            raise ImageBuildError(f"获取容器端口失败: {str(e)}")
-
-    container_name = uid
-    cleanup_existing_container(client, container_name)
-
-    create_kwargs = build_container_create_kwargs(
-        image=image.id,
-        name=container_name,
-        ports=ports,
-        command=cmd,
-        environment=env,
-        network=network,
-        network_mode=None if network else "bridge",
-        resource_limits=resource_limits,
-        app_config=app_config,
-        ttl_seconds=max_time,
-        creation_meta=meta,
-        traffic_capture=traffic_capture,
-    )
-    reserved_ports = _extract_host_ports_from_bindings(ports)
+    ports = _resolve_container_ports(image, port_mappings, min_port, max_port, app_config)
 
     yield "正在创建容器..."
-    try:
-        container = docker_call(
-            lambda: client.containers.create(**create_kwargs), label="创建容器"
-        )
-    except Exception as e:
-        for p in reserved_ports:
-            release_port(p)
-        raise ImageBuildError(f"创建容器失败: {e}")
-
-    yield "正在启动容器..."
-    try:
-        docker_call(container.start, label="启动容器")
-        for p in reserved_ports:
-            release_port(p)
-    except Exception as e:
-        for p in reserved_ports:
-            release_port(p)
-        try:
-            container.remove(force=True)
-        except Exception:
-            pass
-        raise ImageBuildError(f"启动容器失败: {e}")
-
-    manager = get_container_manager()
-    creation_meta = dict(meta or {})
-    creation_meta.setdefault("source_path", path)
-    creation_meta.setdefault("container_uuid", container_name)
-    manager.register_container(container, max_time, metadata=creation_meta)
-
-    port_info = build_port_info(ports, container)
+    result = _launch_single_container(
+        client,
+        image_id=image.id,
+        container_name=uid,
+        ports=ports,
+        cmd=cmd,
+        env=env,
+        network=network,
+        resource_limits=resource_limits,
+        app_config=app_config,
+        max_time=max_time,
+        meta=meta,
+        traffic_capture=traffic_capture,
+        meta_defaults=_source_meta_defaults(app_config, None, path=path),
+    )
     yield "容器启动成功"
-
-    yield {
-        "container_id": container.id,
-        "container_name": container_name,
-        "container_uuid": container_name,
-        "start_time": datetime.now().isoformat(),
-        "ports": port_info,
-    }
+    yield result

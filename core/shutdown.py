@@ -36,6 +36,10 @@ def graceful_shutdown():
         except Exception as e:
             logger.debug("停止 reconcile 线程时出现问题: %s", e)
         try:
+            manager.stop_scheduler()
+        except Exception as e:
+            logger.debug("停止到期调度线程时出现问题: %s", e)
+        try:
             manager.cancel_all_timers()
         except Exception as e:
             logger.debug("取消定时器时出现问题: %s", e)
@@ -50,8 +54,9 @@ def graceful_shutdown():
                 if not manager.is_reserved_id(cid)
             ]
             logger.info("正在清理 %d 个容器...", len(container_ids))
-            from utils.destroy import destroy_container
             from concurrent.futures import ThreadPoolExecutor, as_completed
+
+            from utils.destroy import destroy_container
             with ThreadPoolExecutor(
                 max_workers=min(8, len(container_ids) or 1),
                 thread_name_prefix="shutdown",
@@ -69,10 +74,12 @@ def graceful_shutdown():
     # 模块级线程池与 Docker 客户端如果不显式收尾，进程会卡在
     # concurrent.futures 的 atexit join 上（尤其还有销毁任务在跑时）。
     try:
-        from utils.destroy import shutdown_executors
-        from utils.container_manager import shutdown_expiry_executor
         from infra.docker import reset_client
+        from services.container.lifecycle import shutdown_capture_executor
+        from utils.container_manager import shutdown_expiry_executor
+        from utils.destroy import shutdown_executors
 
+        shutdown_capture_executor()
         shutdown_executors()
         shutdown_expiry_executor()
         reset_client()
@@ -80,6 +87,15 @@ def graceful_shutdown():
         logger.warning("关闭后台执行池时出现问题: %s", e)
 
     logger.info("关闭完成")
+
+    # 日志是异步写盘的，进程退出前必须把队列里剩下的记录刷出去，
+    # 否则关闭过程的最后几行（最容易用来复盘故障的那几行）会直接丢掉。
+    try:
+        from core.logging import flush_logging
+
+        flush_logging()
+    except Exception:
+        pass
 
 
 def setup_signal_handlers():

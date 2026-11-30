@@ -18,6 +18,8 @@ import threading
 import time
 from typing import Dict, Optional, Set
 
+from utils.atomic_json import write_json_atomic
+
 logger = logging.getLogger(__name__)
 
 _STORE_LOCK = threading.Lock()
@@ -51,12 +53,9 @@ class CaptureStore:
 
     def _save(self) -> None:
         try:
-            os.makedirs(os.path.dirname(self._path), exist_ok=True)
-            tmp_path = f"{self._path}.tmp"
-            with open(tmp_path, "w", encoding="utf-8") as handle:
-                json.dump(self._data or {"captures": {}}, handle, ensure_ascii=False, indent=2)
-                handle.write("\n")
-            os.replace(tmp_path, self._path)
+            # 原子写 + fsync：这个文件丢了之后，已销毁靶机的 pcap 就再也没法归属，
+            # 只能算作磁盘上的孤儿文件——所以不能只靠 os.replace 的"看起来原子"。
+            write_json_atomic(self._path, self._data or {"captures": {}})
         except Exception as exc:
             # 元数据是旁路能力：写不进去也不能影响取证主流程，但要留痕
             logger.warning("保存 captures.json 失败: %s", exc)

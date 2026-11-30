@@ -9,6 +9,8 @@ import os
 import threading
 from typing import Dict, Optional, Set
 
+from utils.atomic_json import write_json_atomic
+
 logger = logging.getLogger(__name__)
 
 
@@ -26,7 +28,7 @@ class LifecycleStore:
             return
         try:
             with open(self._path, "r", encoding="utf-8") as handle:
-                raw = json.load(handle)
+                raw = json.loads(handle.read() or "{}")
             if isinstance(raw, dict):
                 self._data = raw
         except Exception as exc:
@@ -34,12 +36,8 @@ class LifecycleStore:
             self._data = {}
 
     def _save(self) -> None:
-        os.makedirs(os.path.dirname(self._path), exist_ok=True)
-        tmp_path = f"{self._path}.tmp"
-        with open(tmp_path, "w", encoding="utf-8") as handle:
-            json.dump(self._data, handle, ensure_ascii=False, indent=2)
-            handle.write("\n")
-        os.replace(tmp_path, self._path)
+        # 走原子写：断电不会留下半截 lifecycle.json，进而让所有容器误判"无到期时间"
+        write_json_atomic(self._path, self._data)
 
     def get(self, container_id: str) -> Optional[Dict[str, int]]:
         with self._lock:

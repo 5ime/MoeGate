@@ -489,6 +489,51 @@ def _capture_files(capture_key: str) -> List[Path]:
     return sorted(files, key=lambda item: (len(item.name), item.name))
 
 
+# capture_key 就是目录名，形如 `<compose_project_id>__<service>` 或 `<container_name>`。
+# 索引丢了之后靠它反查归属：compose 项目 id 是 UUID、容器名也是 UUID，都能对上。
+_KEY_SPLIT_RE = re.compile(r"(__|_)")
+_UUID_LIKE_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+
+def _recover_capture_key(client, capture_key: str) -> Optional[str]:
+    """索引缺失时，按目录名 + Docker 现存资源反查规范 capture_key。
+
+    `captures.json` 一旦丢失（磁盘损坏、误删、旧版本没写），已销毁靶机的 pcap 就
+    再也没法归属了。只要靶机或 compose 项目还在，目录名本身足以恢复映射——
+    目录里的 pcap 是关键证据，不能因为一个索引文件而变成无主文件。
+    """
+    if not client or not capture_key:
+        return None
+    candidates = [capture_key] + [part for part in _KEY_SPLIT_RE.split(capture_key) if part and part != "__"]
+    for candidate in candidates:
+        if not _UUID_LIKE_RE.match(candidate):
+            continue
+        found = None
+        try:
+            found = client.containers.get(candidate)
+        except Exception:
+            found = None
+        if found is not None:
+            resolved = resolve_capture_key(found)
+            get_capture_store().record(str(found.id), str(getattr(found, "name", "") or ""), resolved)
+            logger.info("已按容器 ID 恢复取证索引: %s -> %s", capture_key, resolved)
+            return resolved
+        try:
+            project = client.containers.list(
+                all=True,
+                filters={"label": f"moegate.compose_project_id={candidate}"},
+            )
+        except Exception:
+            project = []
+        for item in project or []:
+            store = get_capture_store()
+            store.record(str(item.id), str(getattr(item, "name", "") or ""), resolve_capture_key(item))
+        if project:
+            logger.info("已按 Compose 项目恢复取证索引: %s（%d 个容器）", capture_key, len(project))
+            return capture_key
+    return None
+
+
 def capture_files(capture_key: str) -> List[Path]:
     """列出某取证目录下已落盘的 pcap（公开给告警扫描等旁路模块使用）。"""
     return _capture_files(capture_key)
@@ -540,6 +585,11 @@ def get_capture_status(container_id: str) -> Dict[str, Any]:
             labels = ((populated.attrs or {}).get("Config") or {}).get("Labels") or {}
             if str(labels.get("moegate.managed") or "").lower() != "true":
                 raise ValidationError("只能对本平台下发的靶机做流量取证")
+            from middleware import identity
+
+            if not identity.owner_allowed(labels.get("moegate.owner")):
+                # 别人的靶机：连"有没有在录"都不该告诉他
+                raise ContainerNotFoundError(str(container_id))
             result["target_exists"] = True
             result["policy"] = capture_policy(populated)
             raw = str(_labels_of(populated).get(TAP_DECISION_LABEL) or "").strip().lower()
@@ -563,6 +613,9 @@ def get_capture_status(container_id: str) -> Dict[str, Any]:
     if not capture_key:
         # 容器与 sidecar 都已销毁时回落到持久化索引
         capture_key = get_capture_store().lookup(str(container_id))
+    if not capture_key:
+        # 索引也丢了（删除/损坏/老版本没写）：把传入的标识当目录名试着反查一次
+        capture_key = _recover_capture_key(client, str(container_id))
 
     if not capture_key:
         _apply_hint(result)
@@ -664,6 +717,10 @@ def resolve_capture_file(container_id: str, filename: str) -> Optional[Path]:
             labels = ((target.attrs or {}).get("Config") or {}).get("Labels") or {}
             if str(labels.get("moegate.managed") or "").lower() != "true":
                 return None
+            from middleware import identity
+
+            if not identity.owner_allowed(labels.get("moegate.owner")):
+                return None
             for tap in _list_taps(client, str(target.id)):
                 status_key = _labels_of(tap).get(TAP_KEY_LABEL) or status_key
             if status_key is None:
@@ -672,6 +729,8 @@ def resolve_capture_file(container_id: str, filename: str) -> Optional[Path]:
     if not status_key:
         # 容器与 sidecar 都没了：按持久化索引解析，保证销毁后仍能下载已留存证据。
         status_key = get_capture_store().lookup(str(container_id))
+    if not status_key:
+        status_key = _recover_capture_key(client, str(container_id))
     if not status_key:
         return None
 
@@ -745,6 +804,7 @@ def _require_managed_container(client, container_id: str):
     取证 sidecar 是 `network_mode=container:<id>` + `NET_ADMIN`，没有任何隔离可言——
     少了这层校验，就能给宿主机上任意容器（含 MoeGate 自身、其他租户）挂 tcpdump
     并下载它的全部流量。其余操作入口都有等价校验，这里不能例外。
+
     """
     try:
         container = client.containers.get(str(container_id))
@@ -754,6 +814,12 @@ def _require_managed_container(client, container_id: str):
     labels = ((container.attrs or {}).get("Config") or {}).get("Labels") or {}
     if str(labels.get("moegate.managed") or "").lower() != "true":
         raise ValidationError("只能对本平台下发的靶机做流量取证")
+
+    from middleware import identity
+
+    if not identity.owner_allowed(labels.get("moegate.owner")):
+        logger.warning("归属校验失败，拒绝取证操作: container=%s", str(container_id)[:12])
+        raise ContainerNotFoundError(str(container_id))
     return container
 
 

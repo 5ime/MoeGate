@@ -4,11 +4,13 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from docker.errors import NotFound, APIError
+
+from docker.errors import APIError, NotFound
+
 from config import config
+from infra.docker import ensure_client
 from utils.container_manager import get_container_manager
 from utils.port_utils import release_port
-from infra.docker import ensure_client
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +56,7 @@ def _now_iso() -> str:
     return datetime.now().isoformat()
 
 
-def submit_destroy_task(container_id: str) -> dict:
+def submit_destroy_task(container_id: str, delete_image: bool = False) -> dict:
     """提交异步销毁任务。
 
     若同一容器已有进行中的销毁任务，则复用现有任务状态。
@@ -62,6 +64,7 @@ def submit_destroy_task(container_id: str) -> dict:
     cid = str(container_id or "").strip()
     if not cid:
         raise ValueError("container_id 不能为空")
+    should_delete_image = bool(delete_image)
 
     with _destroy_task_lock:
         _gc_task_state(_destroy_task_state)
@@ -76,6 +79,10 @@ def submit_destroy_task(container_id: str) -> dict:
             "started_at": None,
             "finished_at": None,
             "error": None,
+            "delete_image": should_delete_image,
+            "image_deleted": False,
+            "image_id": None,
+            "image_delete_error": None,
         }
         _destroy_task_state[cid] = task
 
@@ -87,7 +94,7 @@ def submit_destroy_task(container_id: str) -> dict:
                 current["started_at"] = _now_iso()
 
         try:
-            ok = destroy_container(cid)
+            ok, image_result = destroy_container(cid, delete_image=should_delete_image)
             with _destroy_task_lock:
                 current = _destroy_task_state.get(cid)
                 if current is not None:
@@ -98,6 +105,9 @@ def submit_destroy_task(container_id: str) -> dict:
                         current["status"] = "failed"
                         current["error"] = "容器停止或删除未完成，请检查 Docker 状态"
                     current["finished_at"] = _now_iso()
+                    current["image_id"] = image_result.get("image_id")
+                    current["image_deleted"] = bool(image_result.get("image_deleted"))
+                    current["image_delete_error"] = image_result.get("image_delete_error")
         except Exception as exc:  # pragma: no cover - defensive branch
             logger.exception("后台销毁容器失败: %s", cid)
             with _destroy_task_lock:
@@ -217,12 +227,17 @@ def submit_compose_project_cleanup_task(compose_project_id: str, container_ids, 
 
 
 def _wait_for_destroy_tasks(container_ids, timeout_seconds: int = 120, poll_interval_seconds: float = 0.5):
-    """等待一组容器销毁任务进入终态。"""
+    """等待一组容器销毁任务进入终态。
+
+    原来固定 0.5 秒轮询一次：6 个 service 的项目要白等十几轮。这里改成指数退避
+    （50ms 起步、上限仍是 poll_interval_seconds），容器删得快时几乎无延迟返回。
+    """
     if not container_ids:
         return
 
     deadline = time.monotonic() + max(timeout_seconds, 1)
     pending = set(container_ids)
+    interval = min(0.05, max(0.01, float(poll_interval_seconds)))
 
     while pending and time.monotonic() < deadline:
         completed = set()
@@ -245,7 +260,8 @@ def _wait_for_destroy_tasks(container_ids, timeout_seconds: int = 120, poll_inte
 
         pending -= completed
         if pending:
-            time.sleep(poll_interval_seconds)
+            time.sleep(interval)
+            interval = min(float(poll_interval_seconds), interval * 2)
 
     if pending:
         pending_list = ", ".join(sorted(pending))
@@ -304,11 +320,83 @@ def _remove_compose_networks(compose_project_id: str, network_names=None):
     return removed_networks
 
 
-def destroy_container(container_id: str) -> bool:
+def _extract_container_image_id(container) -> str:
+    try:
+        attrs = getattr(container, "attrs", None) or {}
+        image_id = str(attrs.get("Image") or "").strip()
+        if image_id:
+            return image_id
+    except Exception:
+        pass
+    try:
+        image = getattr(container, "image", None)
+        return str(getattr(image, "id", "") or "").strip()
+    except Exception:
+        return ""
+
+
+def _maybe_delete_local_image(image_id: str) -> dict:
+    """在容器删除后尝试清理本地镜像；失败不抛出，仅记录结果。"""
+    result = {
+        "image_id": str(image_id or "").strip() or None,
+        "image_deleted": False,
+        "image_delete_error": None,
+    }
+    target_id = result["image_id"]
+    if not target_id:
+        return result
+
+    client = ensure_client()
+    if not client:
+        result["image_delete_error"] = "Docker 客户端不可用"
+        return result
+
+    try:
+        remaining = client.containers.list(all=True, filters={"label": "moegate.managed=true"})
+        for item in remaining:
+            attrs = getattr(item, "attrs", None) or {}
+            used_id = str(attrs.get("Image") or getattr(getattr(item, "image", None), "id", "") or "").strip()
+            if used_id and (used_id == target_id or used_id.startswith(target_id) or target_id.startswith(used_id)):
+                result["image_delete_error"] = "镜像仍被其他受管容器使用，已跳过删除"
+                logger.info("跳过删除镜像 %s：仍有受管容器引用", target_id)
+                return result
+    except Exception as exc:
+        logger.debug("检查镜像占用失败，继续尝试删除: %s", exc)
+
+    try:
+        client.images.remove(image=target_id, force=False, noprune=False)
+        result["image_deleted"] = True
+        try:
+            from utils.image_registry import unregister_managed_image
+
+            unregister_managed_image(target_id)
+        except Exception as unregister_err:
+            logger.debug("注销受管镜像记录失败: %s", unregister_err)
+        logger.info("已随容器删除本地镜像 %s", target_id)
+    except NotFound:
+        result["image_deleted"] = True
+        try:
+            from utils.image_registry import unregister_managed_image
+
+            unregister_managed_image(target_id)
+        except Exception:
+            pass
+    except APIError as exc:
+        result["image_delete_error"] = str(exc)
+        logger.warning("删除本地镜像失败 %s: %s", target_id, exc)
+    except Exception as exc:
+        result["image_delete_error"] = str(exc)
+        logger.warning("删除本地镜像异常 %s: %s", target_id, exc)
+
+    return result
+
+
+def destroy_container(container_id: str, delete_image: bool = False):
     """销毁指定容器并清理相关资源。
 
     Returns:
-        bool: 容器是否确实被停止并删除。返回 False 时调用方不能当作销毁成功，
+        tuple[bool, dict]: (容器是否删除成功, 镜像清理结果)。
+              返回 False 时调用方不能当作销毁成功，
               否则会以为容器已消失而继续清理项目网络、释放名额。
     """
     log_func = logger.debug
@@ -325,6 +413,13 @@ def destroy_container(container_id: str) -> bool:
 
     container_name = None
     compose_project_id = None
+    expires_at_value = 0
+    cached_image_id = ""
+    image_result = {
+        "image_id": None,
+        "image_deleted": False,
+        "image_delete_error": None,
+    }
     manager = get_container_manager()
     container = None
     had_error = False
@@ -360,8 +455,12 @@ def destroy_container(container_id: str) -> bool:
             try:
                 labels = container.attrs.get('Config', {}).get('Labels') or {}
                 compose_project_id = labels.get('moegate.compose_project_id') or None
-            except Exception:
+                expires_at_value = int(labels.get('moegate.expires_at') or 0)
+            except (AttributeError, TypeError, ValueError):
                 compose_project_id = None
+                expires_at_value = 0
+
+            cached_image_id = _extract_container_image_id(container)
 
             if config.ENABLE_FRP and container_name:
                 try:
@@ -435,12 +534,34 @@ def destroy_container(container_id: str) -> bool:
         _remove_compose_networks(compose_project_id)
         logger.info("Compose 容器 %s 销毁完成，已检查项目网络清理", container_id)
 
+    ok = not had_error
+    if ok and delete_image and cached_image_id:
+        image_result = _maybe_delete_local_image(cached_image_id)
+    elif delete_image and cached_image_id:
+        image_result["image_id"] = cached_image_id
+        image_result["image_delete_error"] = "容器删除未成功，已跳过镜像清理"
+    elif delete_image:
+        image_result["image_delete_error"] = "未获取到容器镜像 ID"
+
     if had_error:
         logger.warning("容器 %s 销毁未完全成功，请检查 Docker 状态", container_id)
     elif not compose_project_id:
         logger.info("容器 %s 销毁完成", container_id)
 
-    return not had_error
+    if ok and container is not None:
+        expired = bool(expires_at_value) and expires_at_value <= int(time.time())
+        try:
+            from utils.notify import notify_container_destroyed
+
+            notify_container_destroyed(
+                container_id,
+                container_name or "",
+                "到期自动回收" if expired else "手动删除",
+            )
+        except Exception as exc:  # 通知异常不能影响销毁结果
+            logger.debug("销毁事件通知失败: %s", exc)
+
+    return ok, image_result
 
 
 def shutdown_executors(wait: bool = True) -> None:
