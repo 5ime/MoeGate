@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "版本标签，需与 core/version.py 一致 (如 v0.2.0)"
+        description: "版本标签，需与 core/version.py 一致；新标签使用所选分支的提交 (如 v0.2.0)"
         required: true
         type: string
       publish_image:
@@ -26,10 +26,30 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: refs/tags/${{ inputs.tag }}
+
+      - name: Resolve release source
+        id: source
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]; then
+            echo "Invalid tag format: $TAG (expected vX.Y.Z)"
+            exit 1
+          fi
+          if git ls-remote --exit-code --refs origin "refs/tags/$TAG" > /dev/null; then
+            git fetch --no-tags --depth=1 origin "refs/tags/$TAG"
+            git checkout --detach FETCH_HEAD
+          else
+            status=$?
+            if [ "$status" -ne 2 ]; then
+              exit "$status"
+            fi
+          fi
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -50,12 +70,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: refs/tags/${{ inputs.tag }}
+          ref: ${{ needs.build.outputs.commit }}
 
       - name: Resolve release tag
         id: release
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
-          TAG="${{ inputs.tag }}"
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]; then
             echo "Invalid tag format: $TAG (expected vX.Y.Z)"
             exit 1
@@ -151,6 +172,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.release.outputs.tag }}
+          target_commitish: ${{ needs.build.outputs.commit }}
           name: MoeGate ${{ steps.release.outputs.tag }}
           generate_release_notes: true
           body_path: ${{ runner.temp }}/body.md
