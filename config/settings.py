@@ -1,17 +1,21 @@
 """应用配置"""
 import ipaddress
-import os
 import logging
+import os
 import re
 from dataclasses import dataclass, field
 from typing import List, Optional
-from dotenv import load_dotenv
 
-logger = logging.getLogger(__name__)
+from dotenv import load_dotenv
 
 from core.version import VERSION as PACKAGE_VERSION
 
+from .credentials import bootstrap_credentials, persist_credentials_to_base_dir
+
+logger = logging.getLogger(__name__)
+
 load_dotenv()
+bootstrap_credentials()
 
 
 def _get_int_env(key: str, default: int) -> int:
@@ -57,11 +61,59 @@ def _get_csv_env(key: str, default: Optional[str] = None) -> list:
     return [item.strip() for item in raw.split(",") if item.strip()]
 
 
+def _is_absolute_base_dir(path: str) -> bool:
+    """判断 ALLOWED_BASE_DIR 是否为绝对路径（跨平台）。
+
+    `os.path.isabs` 在 Windows 上对 `/live/base` 返回 False（盘符相对），
+    直接用会把一个 POSIX 绝对路径拼到源码目录后面，变成
+    `<src>/E:/.../live/base`。以 / 或 \\ 开头的路径一律按绝对路径处理，
+    这样 Linux 容器、Windows 本地、容器内跑 docker-compose 三种情况都一致。
+    """
+    text = str(path or "").strip()
+    if not text:
+        return False
+    return os.path.isabs(text) or text.startswith(("/", "\\")) or bool(re.match(r"^[A-Za-z]:[\\/]", text))
+
+
+def parse_ip_networks(entries, field_name: str) -> List[object]:
+    """将 IP/CIDR 列表解析为 ip_network（支持单 IP 与 CIDR）。"""
+    networks: List[object] = []
+    for raw in entries or []:
+        text = str(raw or "").strip()
+        if not text:
+            continue
+        try:
+            if "/" in text:
+                networks.append(ipaddress.ip_network(text, strict=False))
+            else:
+                addr = ipaddress.ip_address(text)
+                prefix = 32 if addr.version == 4 else 128
+                networks.append(ipaddress.ip_network(f"{addr}/{prefix}", strict=False))
+        except ValueError as exc:
+            raise ValueError(f"{field_name} 含非法地址: {text}") from exc
+    return networks
+
+
 # 只查长度是不够的：`test-secret-api-key-for-ci-minimum-32-chars` 有 41 字符照样通过。
-# 这些词一旦出现在密钥里，说明它是从示例/CI 里照抄的，等同于公开值。
+# 这些词一旦作为独立片段出现在密钥里，说明它是从示例/CI 里照抄的，等同于公开值。
+# 按分隔符切词后再比对：随机密钥（base64url）基本是一整段，不会因为恰好含 "ci"
+# 这类子串被误判——那种误判会让首次启动偶发失败。少于 3 个字母的片段不参与比对，
+# 它们太容易在随机密钥的分隔片段里撞上；示例密钥由 test / secret 等词兜住。
 _WEAK_SECRET_MARKERS = (
-    "test", "ci", "example", "changeme", "change-me", "secret", "password",
+    "test", "example", "changeme", "change-me", "secret", "password",
     "placeholder", "your_", "todo", "demo", "sample", "default", "moegate",
+)
+
+
+def _split_secret_words(value: str) -> set:
+    return {part for part in re.split(r"[^a-z0-9]+", value.lower()) if part}
+
+
+_WEAK_SECRET_WORDS = frozenset(
+    part
+    for marker in _WEAK_SECRET_MARKERS
+    for part in _split_secret_words(marker)
+    if len(part) >= 3
 )
 
 
@@ -70,13 +122,11 @@ def _validate_production_secret(name: str, value: Optional[str]) -> None:
     if len(secret) < 32:
         raise ValueError(f"生产环境 {name} 长度不足 32 字符，请使用安全随机生成的密钥")
 
-    lowered = secret.lower()
-    for marker in _WEAK_SECRET_MARKERS:
-        if marker in lowered:
-            raise ValueError(
-                f"生产环境 {name} 含有示例/测试用特征词（{marker}），"
-                "疑似沿用默认值，请用 `python -c \"import secrets;print(secrets.token_urlsafe(32))\"` 重新生成"
-            )
+    for marker in sorted(_split_secret_words(secret) & _WEAK_SECRET_WORDS):
+        raise ValueError(
+            f"生产环境 {name} 含有示例/测试用特征词（{marker}），"
+            "疑似沿用默认值，请用 `python -c \"import secrets;print(secrets.token_urlsafe(32))\"` 重新生成"
+        )
 
     # 全是同一个字符、或字符种类过少（如 32 个 a）也应拒绝
     if len(set(secret)) < 8:
@@ -167,7 +217,7 @@ class AppConfig:
     API_CSRF_COOKIE_NAME: str = os.getenv("API_CSRF_COOKIE_NAME", "moegate_csrf")
     API_CSRF_HEADER_NAME: str = os.getenv("API_CSRF_HEADER_NAME", "X-CSRF-Token")
     ALLOWED_BASE_DIR: Optional[str] = os.getenv("ALLOWED_BASE_DIR")
-    RUNTIME_STORE_PERSIST: bool = _get_bool_env("RUNTIME_STORE_PERSIST", False)
+    RUNTIME_STORE_PERSIST: bool = _get_bool_env("RUNTIME_STORE_PERSIST", True)
 
     # 限流 / 超时
     RATE_LIMIT_PER_MIN: int = _get_int_env("RATE_LIMIT_PER_MIN", 60)
@@ -179,10 +229,13 @@ class AppConfig:
     # SSE（流式构建日志）
     SSE_MAX_LOG_LINE_LENGTH: int = _get_int_env("SSE_MAX_LOG_LINE_LENGTH", 2000)
     SSE_MAX_LOG_EVENTS: int = _get_int_env("SSE_MAX_LOG_EVENTS", 2000)
+    # 同时允许的流式连接数（日志跟随 / 镜像拉取 / 流式创建）
+    SSE_MAX_CONCURRENT_STREAMS: int = _get_int_env("SSE_MAX_CONCURRENT_STREAMS", 8)
 
     # 反向代理 / CORS
     TRUST_PROXY_HEADERS: bool = _get_bool_env("TRUST_PROXY_HEADERS", False)
     TRUSTED_PROXY_IPS: list = field(default_factory=lambda: _get_csv_env("TRUSTED_PROXY_IPS"))
+    API_ALLOWED_IPS: list = field(default_factory=lambda: _get_csv_env("API_ALLOWED_IPS"))
     CORS_ALLOWED_ORIGINS: list = field(default_factory=lambda: _get_csv_env("CORS_ALLOWED_ORIGINS"))
 
     # 运行态 API 是否禁止超过 .env 启动值的配额（MAX_CONTAINERS / MAX_RENEW_TIMES）
@@ -191,6 +244,11 @@ class AppConfig:
     # 告警 Webhook
     ALERT_WEBHOOK_URL: Optional[str] = os.getenv("ALERT_WEBHOOK_URL")
     ALERT_WEBHOOK_TIMEOUT: int = _get_int_env("ALERT_WEBHOOK_TIMEOUT", 5)
+    # 容器创建/销毁等业务事件是否也推送（关闭后只剩 /alerts/test 手动测试）
+    ALERT_EVENT_NOTIFICATIONS: bool = _get_bool_env("ALERT_EVENT_NOTIFICATIONS", True)
+    # 磁盘占用阈值，0 表示关闭巡检
+    ALERT_DISK_PERCENT: int = _get_int_env("ALERT_DISK_PERCENT", 85)
+    ALERT_DISK_WATCH_INTERVAL_SEC: int = _get_int_env("ALERT_DISK_WATCH_INTERVAL_SEC", 300)
 
     # 日志
     LOG_LEVEL: Optional[str] = os.getenv("LOG_LEVEL")
@@ -220,8 +278,14 @@ class AppConfig:
     # 多实例共享 ALLOWED_BASE_DIR 时，通过文件锁协调容器名额预留
     ENABLE_SHARED_QUOTA: bool = _get_bool_env("ENABLE_SHARED_QUOTA", True)
 
+    # 调用者身份签名密钥；留空则不做归属隔离
+    MOEGATE_NODE_SECRET: Optional[str] = os.getenv("MOEGATE_NODE_SECRET")
+    MOEGATE_REQUIRE_IDENTITY: bool = _get_bool_env("MOEGATE_REQUIRE_IDENTITY", True)
+    MOEGATE_ENFORCE_OWNERSHIP: bool = _get_bool_env("MOEGATE_ENFORCE_OWNERSHIP", True)
+
     # 由 __post_init__ 解析，供 middleware/ip 使用
     TRUSTED_PROXY_NETWORKS: List[object] = field(default_factory=list, init=False, repr=False)
+    API_ALLOWED_NETWORKS: List[object] = field(default_factory=list, init=False, repr=False)
 
     def __post_init__(self):
         # 端口范围
@@ -296,14 +360,19 @@ class AppConfig:
         # 路径白名单
         if not self.ALLOWED_BASE_DIR:
             raise ValueError("必须配置 ALLOWED_BASE_DIR 以限制容器构建路径")
-        if os.path.isabs(self.ALLOWED_BASE_DIR):
-            resolved = self.ALLOWED_BASE_DIR
+        # 相对路径按源码根解释时不能污染原值：Windows 上 `os.path.isabs('/live/base')`
+        # 是 False（盘符相对），拼出来会变成 `<src>/E:/.../live/base`。默认值
+        # `/data/containers` 在 Windows 上会踩到这个坑，容器内跑 docker-compose
+        # 更是必然踩到（compose 会把 `/live` 转成 `E:/.../live` 再传进来）。
+        raw_base_dir = str(self.ALLOWED_BASE_DIR).strip()
+        if _is_absolute_base_dir(raw_base_dir):
+            self.ALLOWED_BASE_DIR = os.path.normpath(raw_base_dir)
         else:
             src_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-            resolved = os.path.join(src_root, self.ALLOWED_BASE_DIR)
-        self.ALLOWED_BASE_DIR = os.path.abspath(resolved)
+            self.ALLOWED_BASE_DIR = os.path.abspath(os.path.join(src_root, raw_base_dir))
         if not os.path.isdir(self.ALLOWED_BASE_DIR):
             raise ValueError(f"ALLOWED_BASE_DIR 不存在或不是目录: {self.ALLOWED_BASE_DIR}")
+        persist_credentials_to_base_dir(self.ALLOWED_BASE_DIR)
 
         # FRP
         if self.ENABLE_FRP:
@@ -372,12 +441,19 @@ class AppConfig:
             raise ValueError("SSE_MAX_LOG_LINE_LENGTH 必须大于 0")
         if self.SSE_MAX_LOG_EVENTS <= 0:
             raise ValueError("SSE_MAX_LOG_EVENTS 必须大于 0")
+        if self.SSE_MAX_CONCURRENT_STREAMS <= 0:
+            raise ValueError("SSE_MAX_CONCURRENT_STREAMS 必须大于 0")
 
         self.RATE_LIMIT_BACKEND = "memory"
+        if not 0 <= self.ALERT_DISK_PERCENT <= 99:
+            raise ValueError("ALERT_DISK_PERCENT 必须在 0-99 之间（0 表示关闭）")
+        if self.ALERT_DISK_WATCH_INTERVAL_SEC < 30:
+            raise ValueError("ALERT_DISK_WATCH_INTERVAL_SEC 不能小于 30 秒")
         if self.ALERT_WEBHOOK_TIMEOUT <= 0:
             raise ValueError("ALERT_WEBHOOK_TIMEOUT 必须大于 0")
 
-        self.TRUSTED_PROXY_NETWORKS = self._parse_trusted_proxy_networks()
+        self.TRUSTED_PROXY_NETWORKS = parse_ip_networks(self.TRUSTED_PROXY_IPS, "TRUSTED_PROXY_IPS")
+        self.API_ALLOWED_NETWORKS = parse_ip_networks(self.API_ALLOWED_IPS, "API_ALLOWED_IPS")
 
         if not self.DEBUG:
             if self.ENABLE_PUBLIC_METRICS and not str(self.METRICS_TOKEN or "").strip():
@@ -391,6 +467,10 @@ class AppConfig:
             _validate_production_secret("API_KEY", self.API_KEY)
             if self.ENABLE_API_SESSION_COOKIE:
                 _validate_production_secret("API_SESSION_SECRET", self.API_SESSION_SECRET)
+            node_secret = str(self.MOEGATE_NODE_SECRET or "").strip()
+            if node_secret:
+                _validate_production_secret("MOEGATE_NODE_SECRET", node_secret)
+        self.MOEGATE_NODE_SECRET = str(self.MOEGATE_NODE_SECRET or "").strip() or None
 
         if self.EXPIRE_RECONCILE_INTERVAL_SEC <= 0:
             raise ValueError("EXPIRE_RECONCILE_INTERVAL_SEC 必须大于 0")
@@ -413,23 +493,10 @@ class AppConfig:
 
         self._log_production_warnings()
 
-    def _parse_trusted_proxy_networks(self) -> List[object]:
-        """将 TRUSTED_PROXY_IPS 解析为 ip_network 列表（支持单 IP 与 CIDR）。"""
-        networks: List[object] = []
-        for raw in self.TRUSTED_PROXY_IPS or []:
-            text = str(raw or "").strip()
-            if not text:
-                continue
-            try:
-                if "/" in text:
-                    networks.append(ipaddress.ip_network(text, strict=False))
-                else:
-                    addr = ipaddress.ip_address(text)
-                    prefix = 32 if addr.version == 4 else 128
-                    networks.append(ipaddress.ip_network(f"{addr}/{prefix}", strict=False))
-            except ValueError as exc:
-                raise ValueError(f"TRUSTED_PROXY_IPS 含非法地址: {text}") from exc
-        return networks
+    def refresh_api_allowed_networks(self) -> None:
+        ips = [str(item).strip() for item in (self.API_ALLOWED_IPS or []) if str(item).strip()]
+        self.API_ALLOWED_IPS = ips
+        self.API_ALLOWED_NETWORKS = parse_ip_networks(ips, "API_ALLOWED_IPS")
 
     def _log_production_warnings(self) -> None:
         """非调试模式下提示常见生产误配（L3–L5）。"""
@@ -460,7 +527,13 @@ class AppConfig:
 
 
 try:
-    config = AppConfig()
+    # dataclass 字段默认值在类定义时已冻结；bootstrap 写入的 env 需显式传入
+    config = AppConfig(
+        API_KEY=os.getenv("API_KEY"),
+        API_SESSION_SECRET=os.getenv("API_SESSION_SECRET"),
+        WEBUI_BASIC_AUTH_USER=os.getenv("WEBUI_BASIC_AUTH_USER"),
+        WEBUI_BASIC_AUTH_PASSWORD=os.getenv("WEBUI_BASIC_AUTH_PASSWORD"),
+    )
     logger.info("配置加载成功")
 except ValueError as e:
     logger.error("配置验证失败: %s", e)

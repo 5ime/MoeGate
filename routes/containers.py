@@ -1,44 +1,61 @@
 """容器管理路由"""
 import logging
-from flask import Blueprint, request, g, Response, send_file
-from services.container import (
-    start_container,
-    start_container_streaming,
-    list_containers,
-    restart_container,
-    restart_compose_project,
-    restart_any,
-    stop_container,
-    stop_compose_project,
-    stop_any,
-    get_destroy_status,
-    get_compose_project_destroy_status,
-    renew_task,
-    renew_compose_project,
-    renew_any,
-    get_container_detail,
-    get_compose_project_detail,
-    get_container_logs,
-    iter_container_logs,
-    normalize_max_lines,
-)
+
+from flask import Blueprint, Response, g, request, send_file
+
+from config import config
+from core.exceptions import ValidationError
+from core.responses import error
+from core.route_helpers import handle_service_call
+from core.sse_helpers import guarded_stream, iter_sse_events, try_acquire_stream_slot
 from middleware import (
-    validate_json,
+    get_client_ip,
     log_request,
     rate_limit,
     require_api_key,
-    get_client_ip,
+    validate_json,
 )
-from core.exceptions import ValidationError
-from core.route_helpers import handle_service_call
-from core.sse_helpers import iter_sse_events
-from core.responses import error, success
-from config import config
+from middleware.identity import current as current_identity
+from services.container import (
+    get_compose_project_destroy_status,
+    get_compose_project_detail,
+    get_container_detail,
+    get_container_logs,
+    get_container_stats,
+    get_destroy_status,
+    iter_container_logs,
+    list_containers,
+    normalize_max_lines,
+    renew_any,
+    renew_compose_project,
+    renew_task,
+    restart_any,
+    restart_compose_project,
+    restart_container,
+    start_container,
+    start_container_streaming,
+    stop_any,
+    stop_compose_project,
+    stop_container,
+)
 
 bp = Blueprint("containers", __name__, url_prefix="/api/v1")
 logger = logging.getLogger(__name__)
 
 _SSE_INTERNAL_ERROR_MSG = "流式操作失败，请稍后重试"
+
+
+def _creation_meta() -> dict:
+    """创建元信息：归属只认服务端验过的身份，客户端自称的 user 仅作展示。"""
+    identity = current_identity()
+    declared_user = request.headers.get("X-User-Id") or request.headers.get("X-Operator-Id")
+    return {
+        "request_id": getattr(g, "request_id", None),
+        "source_ip": get_client_ip(),
+        "created_by": identity.user if identity.scoped else declared_user,
+        # owner 为空时不写标签（老部署语义保持）
+        "owner": identity.label_value if identity.scoped else None,
+    }
 
 
 @bp.route("/containers", methods=["POST"])
@@ -49,11 +66,7 @@ _SSE_INTERNAL_ERROR_MSG = "流式操作失败，请稍后重试"
 def create_container():
     """创建容器。"""
     dto = dict(g.json or {})
-    dto["_meta"] = {
-        "request_id": getattr(g, "request_id", None),
-        "source_ip": get_client_ip(),
-        "created_by": request.headers.get("X-User-Id") or request.headers.get("X-Operator-Id"),
-    }
+    dto["_meta"] = _creation_meta()
     return handle_service_call(start_container, "容器创建成功", 200, dto, app_config=config)
 
 
@@ -65,21 +78,24 @@ def create_container():
 def create_container_stream():
     """创建容器（SSE 流式输出构建日志）。"""
     dto = dict(g.json or {})
-    dto["_meta"] = {
-        "request_id": getattr(g, "request_id", None),
-        "source_ip": get_client_ip(),
-        "created_by": request.headers.get("X-User-Id") or request.headers.get("X-Operator-Id"),
-    }
+    dto["_meta"] = _creation_meta()
     max_events = int(getattr(config, "SSE_MAX_LOG_EVENTS", 2000) or 2000)
     max_line_len = int(getattr(config, "SSE_MAX_LOG_LINE_LENGTH", 2000) or 2000)
 
+    if not try_acquire_stream_slot():
+        response = error("并发流式连接过多，请稍后重试", 429)
+        response.headers["Retry-After"] = "10"
+        return response
+
     def generate():
-        yield from iter_sse_events(
-            start_container_streaming(dto, app_config=config),
-            max_events=max_events,
-            max_line_len=max_line_len,
-            internal_error_msg=_SSE_INTERNAL_ERROR_MSG,
-            logger=logger,
+        yield from guarded_stream(
+            iter_sse_events(
+                start_container_streaming(dto, app_config=config),
+                max_events=max_events,
+                max_line_len=max_line_len,
+                internal_error_msg=_SSE_INTERNAL_ERROR_MSG,
+                logger=logger,
+            )
         )
 
     return Response(generate(), mimetype="text/event-stream",
@@ -108,6 +124,20 @@ def get_container(container_id: str):
         "获取容器详情成功",
         200,
         dto
+    )
+
+
+@bp.route("/containers/<container_id>/stats", methods=["GET"])
+@require_api_key
+@log_request("获取容器资源占用")
+@rate_limit(max_per_min=120)
+def get_container_stats_route(container_id: str):
+    """一次性采样容器 CPU/内存/网络占用（约 1 秒，前端按需调用）。"""
+    return handle_service_call(
+        lambda payload: get_container_stats(payload["container_id"]),
+        "获取容器资源占用成功",
+        200,
+        {"container_id": container_id},
     )
 
 
@@ -140,13 +170,22 @@ def update_container(container_id: str):
     return handle_service_call(restart_container, "容器重启成功", 200, dto)
 
 
+def _parse_delete_image_flag() -> bool:
+    raw = str(request.args.get("delete_image") or "").strip().lower()
+    return raw in {"1", "true", "yes", "on"}
+
+
 @bp.route("/containers/<container_id>", methods=["DELETE"])
 @require_api_key
 @log_request("删除容器")
 @rate_limit(max_per_min=30)
 def delete_container(container_id: str):
-    """删除容器（异步任务，返回 202）。"""
-    dto = {"container_id": container_id}
+    """删除容器（异步任务，返回 202）。
+
+    Query:
+        delete_image: true/false，删除容器后尝试清理本地镜像（无其他受管容器引用时）。
+    """
+    dto = {"container_id": container_id, "delete_image": _parse_delete_image_flag()}
     return handle_service_call(stop_container, "容器删除任务已提交", 202, dto)
 
 
@@ -156,7 +195,10 @@ def delete_container(container_id: str):
 @rate_limit(max_per_min=30)
 def delete_compose_project(compose_project_id: str):
     """删除 Compose 项目（停止并删除项目下全部容器）。"""
-    dto = {"compose_project_id": compose_project_id}
+    dto = {
+        "compose_project_id": compose_project_id,
+        "delete_image": _parse_delete_image_flag(),
+    }
     return handle_service_call(stop_compose_project, "Compose项目删除任务已提交", 202, dto)
 
 
@@ -166,7 +208,7 @@ def delete_compose_project(compose_project_id: str):
 @rate_limit(max_per_min=30)
 def delete_any(entity_id: str):
     """统一删除入口：自动识别是 Compose 项目还是单容器（异步任务，返回 202）。"""
-    dto = {"id": entity_id}
+    dto = {"id": entity_id, "delete_image": _parse_delete_image_flag()}
     return handle_service_call(stop_any, "删除任务已提交", 202, dto)
 
 
@@ -285,20 +327,27 @@ def stream_container_logs(container_id: str):
     except ValidationError as exc:
         return error(exc.message, 400)
 
+    if not try_acquire_stream_slot():
+        response = error("并发流式连接过多，请稍后重试", 429)
+        response.headers["Retry-After"] = "10"
+        return response
+
     def generate():
-        yield from iter_sse_events(
-            iter_container_logs(
-                container_id,
-                tail=tail_arg,
-                since=since_arg,
-                timestamps=timestamps_arg,
-                max_seconds=max_seconds_arg,
-                max_lines=max_lines_arg,
-            ),
-            max_events=max_events,
-            max_line_len=max_line_len,
-            internal_error_msg=_SSE_INTERNAL_ERROR_MSG,
-            logger=logger,
+        yield from guarded_stream(
+            iter_sse_events(
+                iter_container_logs(
+                    container_id,
+                    tail=tail_arg,
+                    since=since_arg,
+                    timestamps=timestamps_arg,
+                    max_seconds=max_seconds_arg,
+                    max_lines=max_lines_arg,
+                ),
+                max_events=max_events,
+                max_line_len=max_line_len,
+                internal_error_msg=_SSE_INTERNAL_ERROR_MSG,
+                logger=logger,
+            )
         )
 
     return Response(

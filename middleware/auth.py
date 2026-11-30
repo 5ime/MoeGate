@@ -4,16 +4,20 @@ import logging
 import re
 from functools import wraps
 from typing import Tuple
-from flask import request, g
+
+from flask import g, request
+
 from config import config
 from core.responses import error
-from middleware.ip import get_client_ip
 from middleware.auth_guard import (
     clear_auth_failures,
     is_auth_failure_blocked,
     record_auth_failure,
 )
 from middleware.csrf import validate_csrf_for_session_request
+from middleware.identity import bind_to_request, resolve_identity
+from middleware.identity import current as current_identity
+from middleware.ip import get_client_ip, is_api_caller_allowed
 from middleware.session import (
     read_session_token_from_request,
     session_cookie_enabled,
@@ -47,12 +51,16 @@ def _log_api_audit(auth_method: str) -> None:
     """记录已认证 API 操作，便于事后追溯。
 
     变更类请求全部记录；日志/pcap 证据读取（GET）也记录，其余 GET 走访问日志。
+    `who` 是服务端验证过的用户，而不是请求方自称的值。
     """
     method = request.method.upper()
     if method in {"GET", "HEAD", "OPTIONS"} and not _SENSITIVE_READ_RE.search(request.path):
         return
+    identity = current_identity()
     audit_logger.info(
-        "API audit | ip=%s | request_id=%s | method=%s | path=%s | auth=%s",
+        "API audit | who=%s | realm=%s | ip=%s | request_id=%s | method=%s | path=%s | auth=%s",
+        identity.user if identity.scoped else "-",
+        identity.realm if identity.scoped else "-",
         get_client_ip(),
         getattr(g, "request_id", "-") or "-",
         request.method,
@@ -70,6 +78,10 @@ def require_api_key(f):
             return error("API认证配置错误", 500)
 
         client_ip = get_client_ip()
+        if not is_api_caller_allowed(client_ip):
+            logger.warning("API 调用方 IP 不在白名单: %s", client_ip)
+            return error("来源 IP 不在允许列表中", 403)
+
         if is_auth_failure_blocked(client_ip):
             return error("认证失败次数过多，请稍后再试", 429)
 
@@ -91,6 +103,16 @@ def require_api_key(f):
 
         if auth_method == "session" and not validate_csrf_for_session_request(request):
             return error("CSRF 校验失败", 403)
+
+        identity = resolve_identity(request, auth_method)
+        if identity is None:
+            logger.warning("身份缺失或签名无效，来源IP: %s", client_ip)
+            return error(
+                "缺少可验证的调用者身份：请通过上级平台下发，或携带署名的 "
+                "X-MoeGate-User / X-MoeGate-Ts / X-MoeGate-Sign",
+                401,
+            )
+        bind_to_request(identity)
 
         _log_api_audit(auth_method)
         return f(*args, **kwargs)
