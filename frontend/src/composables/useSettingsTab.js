@@ -1,6 +1,5 @@
 import { computed, inject, onMounted, ref } from 'vue';
 import { storeToRefs } from 'pinia';
-import { createLoginTicket } from '../api/client';
 import { useAuthStore } from '../stores/authStore';
 import { useRegistriesStore } from '../stores/registriesStore';
 import { useSettingsStore } from '../stores/settingsStore';
@@ -90,7 +89,6 @@ export function useSettingsTab() {
     sessionTtlSec: String(settings.value.securityLimits.sessionTtlSec ?? ''),
   });
   const securityDirty = ref(false);
-  const loginTicket = ref({ url: '', expiresIn: 0, loading: false });
   let partialFailureNotified = false;
 
   const { confirmModal, requestConfirm, onConfirm, onCancelConfirm } = useConfirmAction();
@@ -475,30 +473,6 @@ export function useSettingsTab() {
     );
   }
 
-  async function issueLoginTicket() {
-    loginTicket.value.loading = true;
-    try {
-      const result = await createLoginTicket(window.location.origin);
-      loginTicket.value.url = String(result?.data?.login_url || '');
-      loginTicket.value.expiresIn = Number(result?.data?.expires_in) || 0;
-      uiStore.showMessage('登录链接已生成，短时有效且仅可使用一次', 'success');
-    } catch (error) {
-      uiStore.showMessage(error?.message || '签发登录链接失败', 'error');
-    } finally {
-      loginTicket.value.loading = false;
-    }
-  }
-
-  async function copyLoginTicket() {
-    if (!loginTicket.value.url) return;
-    try {
-      await navigator.clipboard.writeText(loginTicket.value.url);
-      uiStore.showMessage('登录链接已复制', 'success');
-    } catch {
-      uiStore.showMessage('复制失败，请手动选择链接', 'error');
-    }
-  }
-
   onMounted(() => {
     // 标签切换时组件会重建，这里补齐首次进入的配额输入与部分失败状态
     void loadAll({ silent: true });
@@ -525,7 +499,6 @@ export function useSettingsTab() {
     composeDirty,
     security,
     securityDirty,
-    loginTicket,
     containerDefaults,
     webhookSet,
     webhookMasked,
@@ -556,8 +529,6 @@ export function useSettingsTab() {
     openNetworking: () => openPreferences(openNetworkingPreferences),
     openAlerts: () => openPreferences(openSystemPreferences),
     confirmSignOutAll,
-    issueLoginTicket,
-    copyLoginTicket,
     exportSettings,
     importSettingsFile,
   };

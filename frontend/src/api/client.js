@@ -124,11 +124,6 @@ export async function logoutAllSessions() {
   return apiRequest('/auth/logout-all', { method: 'POST', body: {} });
 }
 
-export async function createLoginTicket(panelBase = '') {
-  const body = panelBase ? { panel_base: panelBase } : {};
-  return apiRequest('/auth/login-ticket', { method: 'POST', body });
-}
-
 export async function changeApiKeyPassword({ currentApiKey, newApiKey }) {
   return apiRequest('/auth/change-password', {
     method: 'POST',

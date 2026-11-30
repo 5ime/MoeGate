@@ -142,28 +142,37 @@ function updateBool(field, event) {
           <span class="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-600">即时生效</span>
         </template>
 
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div class="rounded-xl border border-slate-200 bg-slate-50/50 p-3">
-            <label for="frpUseDomainSwitch" class="block text-xs font-medium text-slate-600">启用域名模式</label>
-            <div class="mt-2 flex items-center gap-3">
-              <label class="relative inline-block h-6 w-11">
-                <input
-                  id="frpUseDomainSwitch"
-                  class="peer h-0 w-0 opacity-0"
-                  type="checkbox"
-                  :checked="useDomain"
-                  :disabled="saving"
-                  @change="updateBool('useDomain', $event)"
-                />
-                <span class="absolute inset-0 cursor-pointer rounded-full bg-slate-300 transition peer-checked:bg-slate-900"></span>
-                <span class="absolute left-[3px] top-[3px] h-[18px] w-[18px] rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.18)] transition peer-checked:translate-x-5"></span>
-              </label>
-              <span class="text-xs font-medium" :class="useDomain ? 'text-emerald-700' : 'text-slate-600'">{{ useDomain ? '已启用' : '已关闭' }}</span>
-            </div>
-            <p class="mt-2 text-[11px] leading-4 text-slate-500">切换后立即下发设置。</p>
+        <label
+          for="frpUseDomainSwitch"
+          class="flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-3 transition"
+          :class="saving ? 'cursor-not-allowed opacity-55' : 'cursor-pointer hover:border-slate-300'"
+        >
+          <div class="min-w-0">
+            <p class="text-sm font-medium text-slate-900">启用域名模式</p>
+            <p class="mt-0.5 text-[11px] leading-4 text-slate-500">切换后立即下发设置</p>
           </div>
+          <div class="flex shrink-0 items-center gap-2.5">
+            <span
+              class="text-xs font-medium"
+              :class="useDomain ? 'text-emerald-700' : 'text-slate-500'"
+            >{{ useDomain ? '已启用' : '已关闭' }}</span>
+            <span class="relative inline-block h-6 w-11">
+              <input
+                id="frpUseDomainSwitch"
+                class="peer h-0 w-0 opacity-0"
+                type="checkbox"
+                :checked="useDomain"
+                :disabled="saving"
+                @change="updateBool('useDomain', $event)"
+              />
+              <span class="absolute inset-0 rounded-full bg-slate-300 transition peer-checked:bg-slate-900 peer-disabled:cursor-not-allowed"></span>
+              <span class="absolute left-[3px] top-[3px] h-[18px] w-[18px] rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.18)] transition peer-checked:translate-x-5"></span>
+            </span>
+          </div>
+        </label>
 
-          <div class="rounded-xl border border-slate-200 bg-slate-50/50 p-3">
+        <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
             <label for="frpVhostHttpPortInput" class="block text-xs font-medium text-slate-600">HTTP 入口端口</label>
             <input
               id="frpVhostHttpPortInput"
@@ -175,28 +184,22 @@ function updateBool(field, event) {
               class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
               @input="updateField('vhostHttpPort', $event)"
             />
-            <p class="mt-2 text-[11px] leading-4 text-slate-500">对应服务端 vhost_http_port。</p>
+            <p class="mt-1.5 text-[11px] leading-4 text-slate-500">对应服务端 vhost_http_port</p>
           </div>
-        </div>
-
-        <div class="mt-3">
-          <label for="frpDomainSuffixInput" class="block text-xs font-medium text-slate-600">域名后缀</label>
-          <div class="relative mt-2">
+          <div>
+            <label for="frpDomainSuffixInput" class="block text-xs font-medium text-slate-600">域名后缀</label>
             <input
               id="frpDomainSuffixInput"
               :value="domainSuffix"
               type="text"
               :disabled="saving || !useDomain"
               placeholder="如: example.com"
-              class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
+              class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
               @input="updateField('domainSuffix', $event)"
             />
-            <div
-              v-if="!useDomain"
-              class="absolute inset-0 flex items-center justify-center rounded-xl bg-slate-100/80 px-4 text-center text-xs font-medium leading-5 text-slate-600 backdrop-blur-sm"
-            >
-              请先开启域名模式
-            </div>
+            <p class="mt-1.5 text-[11px] leading-4 text-slate-500">
+              {{ useDomain ? '子域名将挂在该后缀下' : '请先开启域名模式' }}
+            </p>
           </div>
         </div>
       </SectionCard>

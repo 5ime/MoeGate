@@ -26,7 +26,6 @@ const {
   composeDirty,
   security,
   securityDirty,
-  loginTicket,
   webhookSet,
   webhookMasked,
   webhookTimeout,
@@ -55,8 +54,6 @@ const {
   openNetworking,
   openAlerts,
   confirmSignOutAll,
-  issueLoginTicket,
-  copyLoginTicket,
   exportSettings,
   importSettingsFile,
 } = useSettingsTab();
@@ -337,45 +334,21 @@ const ghostBtnClass = 'inline-flex h-8 items-center justify-center rounded-[10px
         <template #header>
           <div class="w-full border-b border-slate-100 pb-3">
             <h3 class="text-base font-semibold tracking-tight text-slate-900">会话安全</h3>
-            <p class="mt-1 text-xs leading-5 text-slate-500">一次性登录链接，以及紧急吊销全部会话。</p>
+            <p class="mt-1 text-xs leading-5 text-slate-500">紧急吊销全部会话。</p>
           </div>
         </template>
 
-        <div class="space-y-3">
-          <div class="rounded-xl border border-slate-100 bg-slate-50/70 p-3.5">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p class="text-xs font-semibold text-slate-900">登录链接</p>
-                <p class="mt-0.5 text-[12px] text-slate-600">短时有效，兑换一次即作废。</p>
-              </div>
-              <button type="button" :class="ghostBtnClass" :disabled="loginTicket.loading" @click="issueLoginTicket">
-                {{ loginTicket.loading ? '签发中...' : '生成' }}
-              </button>
+        <div class="rounded-xl border border-rose-200 bg-rose-50 p-3.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p class="text-xs font-semibold text-rose-900">吊销全部会话</p>
+              <p class="mt-0.5 text-[12px] text-rose-800">当前页也会退出，需用 API Key 重新登录。</p>
             </div>
-            <div v-if="loginTicket.url" class="mt-3 flex gap-2">
-              <input
-                :value="loginTicket.url"
-                readonly
-                class="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-[11px] text-slate-700"
-                @focus="$event.target.select()"
-              />
-              <button type="button" :class="ghostBtnClass" class="flex-shrink-0" @click="copyLoginTicket">复制</button>
-            </div>
-            <p v-if="loginTicket.url" class="mt-1.5 text-[11px] text-slate-500">{{ loginTicket.expiresIn }} 秒内有效</p>
-          </div>
-
-          <div class="rounded-xl border border-rose-200 bg-rose-50 p-3.5">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p class="text-xs font-semibold text-rose-900">吊销全部会话</p>
-                <p class="mt-0.5 text-[12px] text-rose-800">当前页也会退出，需用 API Key 重新登录。</p>
-              </div>
-              <button
-                type="button"
-                class="inline-flex h-8 items-center justify-center rounded-[10px] border border-[#922f2f] bg-[#922f2f] px-3 text-xs font-medium text-white transition hover:border-[#7b2929] hover:bg-[#7b2929] active:translate-y-[0.5px]"
-                @click="confirmSignOutAll"
-              >吊销</button>
-            </div>
+            <button
+              type="button"
+              class="inline-flex h-8 items-center justify-center rounded-[10px] border border-[#922f2f] bg-[#922f2f] px-3 text-xs font-medium text-white transition hover:border-[#7b2929] hover:bg-[#7b2929] active:translate-y-[0.5px]"
+              @click="confirmSignOutAll"
+            >吊销</button>
           </div>
         </div>
       </SectionCard>
