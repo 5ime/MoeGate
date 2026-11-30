@@ -14,3 +14,20 @@ Makefile text eol=lf
 *.png binary
 *.jpg binary
 *.pcap binary
+
+# Release 页的 "Source code" 由 git archive 生成，只认 export-ignore。
+# 这里把测试、CI 配置和开发工具排除，留下可直接部署的源码。
+tests/                    export-ignore
+frontend/e2e/             export-ignore
+frontend/test-results/    export-ignore
+frontend/test/            export-ignore
+frontend/playwright-report/ export-ignore
+frontend/playwright.config.js export-ignore
+frontend/vitest.config.js export-ignore
+requirements-dev.txt      export-ignore
+.github/                  export-ignore
+.bandit_baseline.json     export-ignore
+Makefile                  export-ignore
+.editorconfig             export-ignore
+.gitattributes            export-ignore
+containers/               export-ignore
