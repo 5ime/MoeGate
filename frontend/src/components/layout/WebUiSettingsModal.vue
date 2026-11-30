@@ -1,6 +1,8 @@
 <script setup>
 import { ref, watch } from 'vue';
 import BaseModal from '../BaseModal.vue';
+import SectionCard from '../ui/SectionCard.vue';
+import ModalFooterActions from '../ui/ModalFooterActions.vue';
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -23,13 +25,20 @@ const emit = defineEmits([
 
 const currentApiKeyVisible = ref(false);
 const newApiKeyVisible = ref(false);
+const fieldClass =
+  'mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55';
+const secretFieldClass =
+  'w-full rounded-xl border border-slate-200 bg-white py-2 pl-3 pr-11 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55';
 
-watch(() => props.visible, (open) => {
-  if (!open) {
-    currentApiKeyVisible.value = false;
-    newApiKeyVisible.value = false;
-  }
-});
+watch(
+  () => props.visible,
+  (open) => {
+    if (!open) {
+      currentApiKeyVisible.value = false;
+      newApiKeyVisible.value = false;
+    }
+  },
+);
 
 function generateApiKey() {
   newApiKeyVisible.value = true;
@@ -38,59 +47,54 @@ function generateApiKey() {
 </script>
 
 <template>
-  <BaseModal :visible="visible" title="WebUI 与会话" subtitle="访问地址、刷新间隔与 API Key 轮换" icon="bolt" width="max-w-[720px]" close-text="取消" @close="emit('close')">
+  <BaseModal
+    :visible="visible"
+    title="WebUI 与会话"
+    subtitle="访问地址、刷新间隔与 API Key 轮换"
+    icon="bolt"
+    width="max-w-[720px]"
+    @close="emit('close')"
+  >
     <div class="space-y-4">
-      <div class="rounded-2xl border border-slate-200 bg-white p-4">
-        <div class="mb-3">
-          <p class="text-xs font-semibold tracking-tight text-slate-900">API Base</p>
-          <p class="mt-1 text-xs text-slate-500">前后端分离部署时填写；留空则使用当前站点。</p>
-        </div>
-        <label for="apiBaseInput" class="block text-xs font-medium text-slate-600">地址</label>
-        <input
-          id="apiBaseInput"
-          :value="apiBase"
-          type="text"
-          placeholder="例如：http://127.0.0.1:8080"
-          :disabled="changePasswordPending"
-          class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
-          @input="emit('update:apiBase', $event.target.value)"
-        />
-      </div>
-
-      <div class="rounded-2xl border border-slate-200 bg-white p-4">
-        <div class="mb-3">
-          <p class="text-xs font-semibold tracking-tight text-slate-900">自动刷新</p>
-          <p class="mt-1 text-xs text-slate-500">控制台自动刷新当前标签页的数据。</p>
-        </div>
-        <label for="pollIntervalInput" class="block text-xs font-medium text-slate-600">刷新间隔（秒）</label>
-        <input
-          id="pollIntervalInput"
-          :value="pollSec"
-          type="number"
-          min="1"
-          placeholder="默认 30"
-          :disabled="changePasswordPending"
-          class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
-          @input="emit('update:pollSec', $event.target.value)"
-        />
-        <p class="mt-2 text-xs text-slate-500">留空将恢复默认值。</p>
-      </div>
-
-      <div class="rounded-2xl border border-slate-200 bg-white p-4">
-        <div class="mb-3 flex flex-wrap items-start justify-between gap-2">
+      <SectionCard title="连接与刷新" description="前后端分离时填写 API Base；留空使用当前站点。">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <p class="text-xs font-semibold tracking-tight text-slate-900">修改 API Key（可选）</p>
-            <p class="mt-1 text-xs text-slate-500">填写后点「保存设置」会二次确认；轮换后全部会话立即失效。</p>
+            <label for="apiBaseInput" class="block text-xs font-medium text-slate-600">API Base</label>
+            <input
+              id="apiBaseInput"
+              :value="apiBase"
+              type="text"
+              placeholder="http://127.0.0.1:8080"
+              :disabled="changePasswordPending"
+              :class="fieldClass"
+              @input="emit('update:apiBase', $event.target.value)"
+            />
           </div>
+          <div>
+            <label for="pollIntervalInput" class="block text-xs font-medium text-slate-600">刷新间隔（秒）</label>
+            <input
+              id="pollIntervalInput"
+              :value="pollSec"
+              type="number"
+              min="1"
+              placeholder="留空恢复默认值。"
+              :disabled="changePasswordPending"
+              :class="fieldClass"
+              @input="emit('update:pollSec', $event.target.value)"
+            />
+          </div>
+        </div>
+      </SectionCard>
+
+      <SectionCard title="修改 API Key" description="可选。保存时二次确认；轮换后全部会话立即失效。">
+        <template #header>
           <button
             type="button"
             class="inline-flex h-8 items-center justify-center rounded-[10px] border border-slate-200 bg-white px-3 text-xs font-medium text-slate-900 transition hover:border-[#d2d5dc] hover:bg-[#fbfbfc] disabled:opacity-55"
             :disabled="changePasswordPending"
             @click="generateApiKey"
-          >
-            随机生成
-          </button>
-        </div>
+          >随机生成</button>
+        </template>
 
         <label class="block text-xs font-medium text-slate-600">当前 API Key</label>
         <div class="relative mt-2">
@@ -99,7 +103,7 @@ function generateApiKey() {
             :type="currentApiKeyVisible ? 'text' : 'password'"
             autocomplete="current-password"
             :disabled="changePasswordPending"
-            class="w-full rounded-xl border border-slate-200 bg-white py-2 pl-3 pr-11 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
+            :class="secretFieldClass"
             @input="emit('update:currentApiKey', $event.target.value)"
           />
           <button
@@ -125,7 +129,7 @@ function generateApiKey() {
             :type="newApiKeyVisible ? 'text' : 'password'"
             autocomplete="new-password"
             :disabled="changePasswordPending"
-            class="w-full rounded-xl border border-slate-200 bg-white py-2 pl-3 pr-11 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
+            :class="secretFieldClass"
             @input="emit('update:newApiKey', $event.target.value)"
           />
           <button
@@ -143,12 +147,19 @@ function generateApiKey() {
             </svg>
           </button>
         </div>
-      </div>
+      </SectionCard>
     </div>
 
     <template #footer>
-      <button class="inline-flex h-9 items-center justify-center gap-1.5 rounded-[10px] border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-900 transition hover:border-[#d2d5dc] hover:bg-[#fbfbfc] active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-55" :disabled="changePasswordPending" @click="emit('close')">取消</button>
-      <button id="saveSettingsBtn" class="inline-flex h-9 items-center justify-center gap-1.5 rounded-[10px] border border-slate-900 bg-slate-900 px-3.5 text-sm font-medium text-white transition hover:border-slate-700 hover:bg-slate-700 active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-55" :disabled="changePasswordPending" @click="emit('save')">{{ changePasswordPending ? '保存中...' : '保存设置' }}</button>
+      <ModalFooterActions
+        cancel-text="取消"
+        submit-text="保存设置"
+        submitting-text="保存中..."
+        :disabled="changePasswordPending"
+        :submitting="changePasswordPending"
+        @cancel="emit('close')"
+        @submit="emit('save')"
+      />
     </template>
   </BaseModal>
 </template>
