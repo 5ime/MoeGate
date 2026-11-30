@@ -34,6 +34,7 @@ def _disable_runtime_persist(monkeypatch):
     """
     monkeypatch.setattr(config, "RUNTIME_STORE_PERSIST", False)
     snapshot = {name: getattr(config, name, None) for name in runtime_store.RUNTIME_FIELDS}
+    snapshot["API_ALLOWED_NETWORKS"] = config.API_ALLOWED_NETWORKS
     runtime_store._backend = None
     yield
     for name, value in snapshot.items():
