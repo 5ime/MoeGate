@@ -112,7 +112,7 @@ MoeGate 使用 **Docker SDK 编排**（非 `docker compose` CLI），在保留�
 
 - Webhook URL SSRF 防护 + DNS 固定 IP 发送（`utils/url_validator.py`）
 - 可信反代 IP 白名单（`TRUSTED_PROXY_IPS` + `middleware/ip.py`）
-- API 调用方 IP 白名单（`API_ALLOWED_IPS` / `/settings/access-control`，空=不限制）
+- API 调用方 IP 白名单（`API_ALLOWED_IPS` / `/settings/access-control`，空=不限制；只拦 X-API-Key，不拦 WebUI）
 - 认证失败临时封禁（`middleware/auth_guard.py`）
 - 运行态配额不得高于启动配置（`LOCK_RUNTIME_QUOTA_TO_BOOT`）
 - 容器 env 键值数量与长度上限
@@ -166,7 +166,7 @@ FRP 设置的 `server_addr` / `admin_ip` 只接受**主机名或 IP**：不接�
 | Docker Socket 代理 | `deploy/compose/socket-proxy.example.yml` | MoeGate 经 `docker-socket-proxy` 访问 Docker，禁用 EXEC/SWARM 等高危 API |
 | Compose 策略收紧 | `COMPOSE_POLICY=strict` | 默认 `ctf` 放行 `privileged` 等字段（仅告警），strict 直接拒绝 |
 | 可信反代 IP 白名单 | `TRUSTED_PROXY_IPS` | 与 `TRUST_PROXY_HEADERS=true` 配合；仅反代 IP 命中时才读 `X-Forwarded-For` |
-| API 调用方白名单 | `API_ALLOWED_IPS` | 非空时仅列表内 IP/CIDR 可登录或调用受保护 API；也可经 WebUI/API 维护 |
+| API 调用方白名单 | `API_ALLOWED_IPS` | 非空时仅列表内 IP/CIDR 可用 X-API-Key 调 API；WebUI 登录/会话不拦；也可经 WebUI/API 维护 |
 | 认证失败封禁 | `AUTH_FAILURE_LIMIT_PER_MIN` | 同一 IP 每分钟认证失败超阈值后返回 429 |
 | 运行态配额锁定 | `LOCK_RUNTIME_QUOTA_TO_BOOT=true` | 禁止通过 WebUI/API 临时抬高容器上限 |
 | env 注入上限 | `MAX_CONTAINER_ENV_KEYS` / `MAX_CONTAINER_ENV_VALUE_LEN` | 限制创建容器时的环境变量规模 |

@@ -30,7 +30,7 @@
 ### 运维能力
 
 - SSE 流式日志：构建与拉取镜像过程实时输出；镜像拉取有总时长上限，仓库不可达时不会无限挂起
-- 告警 Webhook：支持通用 JSON 与飞书机器人卡片；容器创建/销毁、磁盘超阈值会自动推送（带冷却去重），也可用 `POST /api/v1/alerts/test` 手动验证
+- 告警 Webhook：支持通用 JSON 与飞书机器人卡片；默认推送靶机异常与磁盘超阈值（带冷却去重），创建/销毁需 `ALERT_LIFECYCLE_NOTIFICATIONS=true`；也可用 `POST /api/v1/alerts/test` 手动验证
 - 受管镜像：自动登记、悬空清理、引用关系约束
 - 私有仓库：登记 registry 地址与凭证（密码脱敏返回），拉取时按 host 自动鉴权
 - 运行态配置：容器默认值、镜像源、网络池、取证参数、Compose 策略、限流、告警、访问控制、FRP 与配额均可在 WebUI 修改，默认落盘并跨重启恢复
@@ -225,4 +225,4 @@ npm run dev                  # 本地开发，API 代理到 127.0.0.1:8080
 
 **续期/到期时间存在哪里？** 创建时在容器 labels 写入初始值；因 Docker labels 创建后不可变，续期与到期变更会同步写入 `ALLOWED_BASE_DIR/.moegate/lifecycle.json`，进程重启后据此重建到期调度。删除容器时会清理对应记录。
 
-**告警会自动推送吗？** 会。配置 `ALERT_WEBHOOK_URL` 后，容器创建、销毁（含到期回收）和磁盘占用超过 `ALERT_DISK_PERCENT`（默认 85%）会自动推送，走后台队列、不阻塞接口；`ALERT_EVENT_NOTIFICATIONS=false` 可只保留手动测试。飞书机器人 URL 会自动适配卡片格式。
+**告警会自动推送吗？** 会。配置 `ALERT_WEBHOOK_URL` 后，默认推送靶机异常（`container.unhealthy`）与磁盘超阈值（`ALERT_DISK_PERCENT`，默认 85%）；创建/销毁默认不推，需另开 `ALERT_LIFECYCLE_NOTIFICATIONS=true`。`ALERT_EVENT_NOTIFICATIONS=false` 可关掉自动告警、只保留手动测试。走后台队列、不阻塞接口；飞书机器人 URL 会自动适配卡片格式。

@@ -102,13 +102,14 @@ SSE 并发另有硬上限 `SSE_MAX_CONCURRENT_STREAMS`（默认 8），超出直
 | `WEBUI_BASIC_AUTH_USER` / `WEBUI_BASIC_AUTH_PASSWORD` | | 两者均配置时，WebUI 启用 Basic 认证 |
 | `SHUTDOWN_DESTROY_CONTAINERS` | | 进程退出时是否销毁受管容器（默认 `false`） |
 | `SSE_MAX_CONCURRENT_STREAMS` | | 同时允许的流式连接数（默认 `8`），超出返回 429 |
-| `ALERT_EVENT_NOTIFICATIONS` | | 容器创建/销毁与磁盘阈值是否推送 Webhook（默认 `true`） |
+| `ALERT_EVENT_NOTIFICATIONS` | | 异常/风险告警是否推送（靶机 unhealthy、磁盘阈值；默认 `true`） |
+| `ALERT_LIFECYCLE_NOTIFICATIONS` | | 容器创建/销毁是否推送（默认 `false`） |
 | `ALERT_DISK_PERCENT` | | 磁盘占用告警阈值（默认 `85`，`0` 关闭巡检） |
 | `EXPIRE_RECONCILE_INTERVAL_SEC` | | 容器到期扫描间隔（默认 `60`） |
 | `MAX_RENEW_TIMES` | | 单容器最大续期次数（默认 `3`） |
 | `ENABLE_SHARED_QUOTA` | | 多实例共享数据目录时协调容器名额（默认 `true`） |
 | `RUNTIME_STORE_PERSIST` | | 运行态设置落盘并跨重启恢复（默认 `true`） |
-| `API_ALLOWED_IPS` | | API 调用方 IP/CIDR 白名单（逗号分隔；空=不限制） |
+| `API_ALLOWED_IPS` | | API Key 调用方 IP/CIDR 白名单（逗号分隔；空=不限制；不影响 WebUI） |
 | `LOCK_RUNTIME_QUOTA_TO_BOOT` | | 禁止运行态 API 抬高 `MAX_CONTAINERS` / `MAX_RENEW_TIMES`（默认 `true`） |
 | `ENABLE_PUBLIC_METRICS` | | 注册 `/metrics` 端点（须配合 `METRICS_TOKEN`；生产模式启用时 token 必填） |
 | `METRICS_TOKEN` | 启用 `/metrics` 时 **是** | 抓取 `/metrics` 时须在请求头携带 `X-Metrics-Token`（不支持 query token；未配置 token 时返回 401） |
@@ -135,7 +136,7 @@ SSE 并发另有硬上限 `SSE_MAX_CONCURRENT_STREAMS`（默认 8），超出直
 | `COMPOSE_MANAGED_SUBNET_PREFIX` | | Compose 子网前缀长度（默认 `24`） |
 | `COMPOSE_POLICY` | | Compose 启动策略：`ctf`（默认）或 `strict` |
 | `COMPOSE_UNSUPPORTED` | | 永久不支持字段：`warn`（默认）或 `error` |
-| `ALERT_WEBHOOK_URL` / `ALERT_WEBHOOK_TIMEOUT` | | 告警 Webhook；配置后容器创建/销毁与磁盘阈值会自动推送，也可用 `POST /api/v1/alerts/test` 手动验证 |
+| `ALERT_WEBHOOK_URL` / `ALERT_WEBHOOK_TIMEOUT` | | 告警 Webhook；配置后默认推送靶机异常与磁盘阈值，创建/销毁需另开 `ALERT_LIFECYCLE_NOTIFICATIONS`；也可用 `POST /api/v1/alerts/test` 手动验证 |
 | `TRUST_PROXY_HEADERS` / `TRUSTED_PROXY_IPS` | | 反向代理真实 IP（生产启用前者时后者必填） |
 | `CORS_ALLOWED_ORIGINS` | | 浏览器跨域白名单（逗号分隔） |
 | `RATE_LIMIT_PER_MIN` / `AUTH_FAILURE_LIMIT_PER_MIN` | | IP 限流与认证失败封禁（默认 `60` / `10`） |

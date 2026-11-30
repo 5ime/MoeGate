@@ -74,7 +74,7 @@
 | Prometheus 指标 | `core/metrics.py` | `GET /metrics`、`GET /api/v1/metrics` | 概况页 |
 | 探活 | `app.py` | `GET /healthz` | 顶栏状态 |
 | 告警测试 | `utils/alerts.py` | `POST /alerts/test` | 配置页 |
-| 事件告警 | `utils/notify.py` | 容器创建/销毁、磁盘阈值 → Webhook（带冷却） | — |
+| 事件告警 | `utils/notify.py` | 靶机异常、磁盘阈值 → Webhook（带冷却）；创建/销毁需另开开关 | — |
 | Webhook 配置 | `utils/system_alert_settings.py` | `GET/PUT /settings/alerts/webhook` | 配置页 |
 | 镜像源前缀 | `utils/system_settings.py` | `GET/PUT /settings/image-source` | 镜像源弹窗 |
 | 网络地址池 | `system_settings.py` | `GET/PUT /settings/networking` | 配置页 |
@@ -100,7 +100,7 @@
 | 首次启动凭证 | `config/credentials.py` | `credentials.json` | 登录提示 |
 | 登录失败限流 | `middleware/auth_guard.py` | `AUTH_FAILURE_LIMIT_PER_MIN` | — |
 | 通用限流 | `middleware/rate_limit.py` | `RATE_LIMIT_PER_MIN` | — |
-| IP 白名单 | `middleware/ip.py` | `API_ALLOWED_IPS` | 配置页 |
+| IP 白名单 | `middleware/ip.py` | `API_ALLOWED_IPS`（仅 X-API-Key，不拦 WebUI） | 配置页 |
 | WebUI Basic 认证 | `middleware/webui_auth.py` | `WEBUI_BASIC_AUTH_*` | 浏览器原生弹窗 |
 | 代理头信任 | `middleware/ip.py` | `TRUST_PROXY_HEADERS` + `TRUSTED_PROXY_IPS` | — |
 | 静态路径安全 | `app.py` | 扩展名白名单 + `safe_join` | — |
