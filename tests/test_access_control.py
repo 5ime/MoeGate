@@ -1,9 +1,12 @@
+import pytest
+from conftest import _disable_runtime_persist
 from flask import Flask
 
 from config import config
 from middleware.ip import is_api_caller_allowed
 from routes.auth import bp as auth_bp
 from routes.system_settings import bp as system_settings_bp
+from services import runtime_store
 from utils.system_settings import parse_access_control_update
 
 
@@ -15,6 +18,23 @@ def _create_client():
     app = Flask(__name__)
     app.register_blueprint(system_settings_bp)
     return app.test_client()
+
+
+@pytest.mark.parametrize("allowed_ips", [[], ["192.168.0.0/16"]])
+def test_runtime_fixture_restores_allowed_networks(monkeypatch, allowed_ips):
+    monkeypatch.setattr(config, "API_ALLOWED_IPS", allowed_ips)
+    monkeypatch.setattr(config, "API_ALLOWED_NETWORKS", [])
+    config.refresh_api_allowed_networks()
+    original_networks = config.API_ALLOWED_NETWORKS
+
+    with pytest.MonkeyPatch.context() as fixture_patch:
+        fixture = _disable_runtime_persist.__wrapped__(fixture_patch)
+        next(fixture)
+        runtime_store.set("API_ALLOWED_IPS", ["10.0.0.1"])
+        next(fixture, None)
+
+    assert config.API_ALLOWED_IPS == allowed_ips
+    assert config.API_ALLOWED_NETWORKS == original_networks
 
 
 def test_empty_whitelist_allows_all(monkeypatch):
