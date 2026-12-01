@@ -2,6 +2,7 @@
 import BaseModal from '../BaseModal.vue';
 import SectionCard from '../ui/SectionCard.vue';
 import ModalFooterActions from '../ui/ModalFooterActions.vue';
+import { FIELD_INPUT_CLASS as fieldClass } from '../../utils/formStyles';
 
 defineProps({
   visible: { type: Boolean, default: false },
@@ -33,9 +34,6 @@ const emit = defineEmits([
   'update:domainSuffix',
 ]);
 
-const fieldClass =
-  'mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55';
-
 function updateField(field, event) {
   emit(`update:${field}`, event.target.value);
 }
@@ -57,7 +55,7 @@ function updateBool(field, event) {
       <SectionCard title="FRPS 连接" description="FRPC 连接服务端建立隧道。">
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label for="frpServerAddrInput" class="block text-xs font-medium text-slate-600">服务地址</label>
+            <label for="frpServerAddrInput" class="field-label">服务地址</label>
             <input
               id="frpServerAddrInput"
               :value="serverAddr"
@@ -69,7 +67,7 @@ function updateBool(field, event) {
             />
           </div>
           <div>
-            <label for="frpServerPortInput" class="block text-xs font-medium text-slate-600">服务端口</label>
+            <label for="frpServerPortInput" class="field-label">服务端口</label>
             <input
               id="frpServerPortInput"
               :value="serverPort"
@@ -87,7 +85,7 @@ function updateBool(field, event) {
       <SectionCard title="管理面板" description="读取运行状态与健康检查（可选）。">
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label for="frpAdminIpInput" class="block text-xs font-medium text-slate-600">管理地址</label>
+            <label for="frpAdminIpInput" class="field-label">管理地址</label>
             <input
               id="frpAdminIpInput"
               :value="adminIp"
@@ -99,7 +97,7 @@ function updateBool(field, event) {
             />
           </div>
           <div>
-            <label for="frpAdminPortInput" class="block text-xs font-medium text-slate-600">管理端口</label>
+            <label for="frpAdminPortInput" class="field-label">管理端口</label>
             <input
               id="frpAdminPortInput"
               :value="adminPort"
@@ -112,7 +110,7 @@ function updateBool(field, event) {
             />
           </div>
           <div>
-            <label for="frpAdminUserInput" class="block text-xs font-medium text-slate-600">用户名</label>
+            <label for="frpAdminUserInput" class="field-label">用户名</label>
             <input
               id="frpAdminUserInput"
               :value="adminUser"
@@ -124,7 +122,7 @@ function updateBool(field, event) {
             />
           </div>
           <div>
-            <label for="frpAdminPasswordInput" class="block text-xs font-medium text-slate-600">密码</label>
+            <label for="frpAdminPasswordInput" class="field-label">密码</label>
             <input
               id="frpAdminPasswordInput"
               :value="adminPassword"
@@ -173,7 +171,7 @@ function updateBool(field, event) {
 
         <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label for="frpVhostHttpPortInput" class="block text-xs font-medium text-slate-600">HTTP 入口端口</label>
+            <label for="frpVhostHttpPortInput" class="field-label">HTTP 入口端口</label>
             <input
               id="frpVhostHttpPortInput"
               :value="vhostHttpPort"
@@ -186,7 +184,7 @@ function updateBool(field, event) {
             />
           </div>
           <div>
-            <label for="frpDomainSuffixInput" class="block text-xs font-medium text-slate-600">域名后缀</label>
+            <label for="frpDomainSuffixInput" class="field-label">域名后缀</label>
             <input
               id="frpDomainSuffixInput"
               :value="domainSuffix"

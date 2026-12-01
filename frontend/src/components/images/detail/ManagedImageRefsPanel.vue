@@ -11,7 +11,7 @@ defineProps({
 <template>
   <SectionCard title="引用容器">
     <template #header>
-      <span class="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-500">{{ containerRefs.length }} 项</span>
+      <span class="count-badge">{{ containerRefs.length }} 项</span>
     </template>
     <div class="h-[260px] min-h-0 overflow-auto">
       <div v-if="containerRefs.length" class="grid grid-cols-1 gap-3">

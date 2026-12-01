@@ -2,6 +2,7 @@
 import BaseModal from '../BaseModal.vue';
 import SectionCard from '../ui/SectionCard.vue';
 import ModalFooterActions from '../ui/ModalFooterActions.vue';
+import { FIELD_INPUT_CLASS as fieldClass } from '../../utils/formStyles';
 
 defineProps({
   visible: { type: Boolean, default: false },
@@ -27,9 +28,6 @@ const emit = defineEmits([
   'update:remark',
 ]);
 
-const fieldClass =
-  'mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55';
-
 function updateField(field, event) {
   emit(`update:${field}`, event.target.value);
 }
@@ -49,7 +47,7 @@ function updateField(field, event) {
       <SectionCard title="仓库信息" description="地址与命名空间用于匹配镜像并拼前缀。">
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div class="sm:col-span-2">
-            <label for="registryAddressInput" class="block text-xs font-medium text-slate-600">仓库地址</label>
+            <label for="registryAddressInput" class="field-label">仓库地址</label>
             <input
               id="registryAddressInput"
               :value="address"
@@ -61,7 +59,7 @@ function updateField(field, event) {
             />
           </div>
           <div>
-            <label for="registryNameInput" class="block text-xs font-medium text-slate-600">仓库名</label>
+            <label for="registryNameInput" class="field-label">仓库名</label>
             <input
               id="registryNameInput"
               :value="name"
@@ -73,7 +71,7 @@ function updateField(field, event) {
             />
           </div>
           <div>
-            <label for="registryNamespaceInput" class="block text-xs font-medium text-slate-600">命名空间</label>
+            <label for="registryNamespaceInput" class="field-label">命名空间</label>
             <input
               id="registryNamespaceInput"
               :value="namespace"
@@ -90,7 +88,7 @@ function updateField(field, event) {
       <SectionCard title="登录凭证" description="仅服务端保存，列表只返回脱敏信息。">
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label for="registryUsernameInput" class="block text-xs font-medium text-slate-600">用户</label>
+            <label for="registryUsernameInput" class="field-label">用户</label>
             <input
               id="registryUsernameInput"
               :value="username"
@@ -103,7 +101,7 @@ function updateField(field, event) {
             />
           </div>
           <div>
-            <label for="registryPasswordInput" class="block text-xs font-medium text-slate-600">密码</label>
+            <label for="registryPasswordInput" class="field-label">密码</label>
             <input
               id="registryPasswordInput"
               :value="password"
@@ -117,7 +115,7 @@ function updateField(field, event) {
             <p v-if="passwordHint" class="mt-1.5 text-[11px] text-slate-500">{{ passwordHint }}</p>
           </div>
           <div class="sm:col-span-2">
-            <label for="registryRemarkInput" class="block text-xs font-medium text-slate-600">备注</label>
+            <label for="registryRemarkInput" class="field-label">备注</label>
             <input
               id="registryRemarkInput"
               :value="remark"

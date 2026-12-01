@@ -3,6 +3,7 @@ import { ref, watch } from 'vue';
 import BaseModal from '../BaseModal.vue';
 import SectionCard from '../ui/SectionCard.vue';
 import ModalFooterActions from '../ui/ModalFooterActions.vue';
+import { FIELD_INPUT_CLASS as fieldClass } from '../../utils/formStyles';
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -25,8 +26,6 @@ const emit = defineEmits([
 
 const currentApiKeyVisible = ref(false);
 const newApiKeyVisible = ref(false);
-const fieldClass =
-  'mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55';
 const secretFieldClass =
   'w-full rounded-xl border border-slate-200 bg-white py-2 pl-3 pr-11 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55';
 
@@ -59,7 +58,7 @@ function generateApiKey() {
       <SectionCard title="连接与刷新" description="前后端分离时填写 API Base；留空使用当前站点。">
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label for="apiBaseInput" class="block text-xs font-medium text-slate-600">API Base</label>
+            <label for="apiBaseInput" class="field-label">API Base</label>
             <input
               id="apiBaseInput"
               :value="apiBase"
@@ -71,7 +70,7 @@ function generateApiKey() {
             />
           </div>
           <div>
-            <label for="pollIntervalInput" class="block text-xs font-medium text-slate-600">刷新间隔（秒）</label>
+            <label for="pollIntervalInput" class="field-label">刷新间隔（秒）</label>
             <input
               id="pollIntervalInput"
               :value="pollSec"
@@ -96,7 +95,7 @@ function generateApiKey() {
           >随机生成</button>
         </template>
 
-        <label class="block text-xs font-medium text-slate-600">当前 API Key</label>
+        <label class="field-label">当前 API Key</label>
         <div class="relative mt-2">
           <input
             :value="currentApiKey"
@@ -122,7 +121,7 @@ function generateApiKey() {
           </button>
         </div>
 
-        <label class="mt-3 block text-xs font-medium text-slate-600">新 API Key</label>
+        <label class="mt-3 field-label">新 API Key</label>
         <div class="relative mt-2">
           <input
             :value="newApiKey"

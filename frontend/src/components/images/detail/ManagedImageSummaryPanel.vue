@@ -18,7 +18,7 @@ const totalCount = computed(() => props.summaryEntries.length + props.relationEn
 <template>
   <SectionCard :title="title">
     <template #header>
-      <span class="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-500">{{ totalCount }} 项</span>
+      <span class="count-badge">{{ totalCount }} 项</span>
     </template>
 
     <div v-if="relationEntries.length" class="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">

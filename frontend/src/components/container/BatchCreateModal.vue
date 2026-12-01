@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from 'vue';
 import BaseModal from '../BaseModal.vue';
 import SectionCard from '../ui/SectionCard.vue';
 import ModalFooterActions from '../ui/ModalFooterActions.vue';
+import { FIELD_INPUT_CLASS as fieldClass } from '../../utils/formStyles';
 import { createContainer } from '../../stores/containersStore';
 
 const props = defineProps({
@@ -125,18 +126,18 @@ function close() {
       <SectionCard title="创建参数" description="每个实例独立分配端口与 UUID，数量受最大容器数限制。">
         <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
           <div class="md:col-span-1">
-            <label for="batchImage" class="block text-xs font-medium text-slate-600">镜像</label>
+            <label for="batchImage" class="field-label">镜像</label>
             <input
               id="batchImage"
               v-model="form.image"
               type="text"
               placeholder="nginx:alpine"
               :disabled="running"
-              class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
+              :class="fieldClass"
             />
           </div>
           <div>
-            <label for="batchCount" class="block text-xs font-medium text-slate-600">数量</label>
+            <label for="batchCount" class="field-label">数量</label>
             <input
               id="batchCount"
               v-model.number="form.count"
@@ -144,18 +145,18 @@ function close() {
               min="1"
               :max="MAX_BATCH"
               :disabled="running"
-              class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
+              :class="fieldClass"
             />
           </div>
           <div>
-            <label for="batchMaxTime" class="block text-xs font-medium text-slate-600">运行时长（秒）</label>
+            <label for="batchMaxTime" class="field-label">运行时长（秒）</label>
             <input
               id="batchMaxTime"
               v-model.number="form.maxTime"
               type="number"
               min="1"
               :disabled="running"
-              class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
+              :class="fieldClass"
             />
           </div>
         </div>

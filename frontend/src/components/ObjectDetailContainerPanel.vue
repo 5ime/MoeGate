@@ -11,7 +11,7 @@ defineProps({
 <template>
   <SectionCard title="容器信息">
     <template #header>
-      <span class="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-500">{{ entries.length }} 项</span>
+      <span class="count-badge">{{ entries.length }} 项</span>
     </template>
 
     <div

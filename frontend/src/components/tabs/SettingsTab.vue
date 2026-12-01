@@ -75,17 +75,17 @@ async function onImportFile(event) {
 }
 
 const fieldClass = 'mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55';
-const labelClass = 'block text-xs font-medium text-slate-600';
+const labelClass = 'field-label';
 const ghostBtnClass = 'inline-flex h-8 items-center justify-center rounded-[10px] border border-slate-200 bg-white px-3 text-xs font-medium text-slate-900 transition hover:border-[#d2d5dc] hover:bg-[#fbfbfc] active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-55';
 </script>
 
 <template>
   <section class="space-y-5">
-    <div class="rounded-xl border border-slate-200 p-5 md:p-6">
+    <div class="panel-card">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p class="text-[12px] font-medium uppercase tracking-wider text-slate-500">配置中心</p>
-          <h2 class="mt-1 text-[24px] font-semibold leading-tight tracking-tight text-slate-900">运行配置与安全</h2>
+          <p class="tab-eyebrow">配置中心</p>
+          <h2 class="tab-title">运行配置与安全</h2>
         </div>
         <div class="flex items-center gap-2">
           <span class="hidden text-[11px] text-slate-500 sm:inline">{{ updatedAtText }}</span>

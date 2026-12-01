@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import BaseModal from '../BaseModal.vue';
 import SectionCard from '../ui/SectionCard.vue';
 import ModalFooterActions from '../ui/ModalFooterActions.vue';
+import { FIELD_INPUT_CLASS as fieldClass } from '../../utils/formStyles';
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -26,9 +27,6 @@ const emit = defineEmits([
 ]);
 
 const pendingClear = ref(false);
-const fieldClass =
-  'mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55';
-
 watch(
   () => props.visible,
   (visible) => {
@@ -69,7 +67,7 @@ function clearWebhook() {
         title="API 调用方白名单"
         description="仅限制 X-API-Key 调用；WebUI 会话不受影响。留空不限制。"
       >
-        <label for="systemAllowedIpsInput" class="block text-xs font-medium text-slate-600">允许的 IP / CIDR</label>
+        <label for="systemAllowedIpsInput" class="field-label">允许的 IP / CIDR</label>
         <textarea
           id="systemAllowedIpsInput"
           :value="allowedIpsText"
@@ -102,7 +100,7 @@ function clearWebhook() {
           >清除</button>
         </div>
 
-        <label for="systemWebhookUrlInput" class="block text-xs font-medium text-slate-600">
+        <label for="systemWebhookUrlInput" class="field-label">
           {{ webhookUrlSet && !pendingClear ? '更换 URL' : 'Webhook URL' }}
         </label>
         <input
@@ -117,7 +115,7 @@ function clearWebhook() {
 
         <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label for="systemWebhookTimeoutInput" class="block text-xs font-medium text-slate-600">超时（秒）</label>
+            <label for="systemWebhookTimeoutInput" class="field-label">超时（秒）</label>
             <input
               id="systemWebhookTimeoutInput"
               :value="webhookTimeout"
@@ -130,7 +128,7 @@ function clearWebhook() {
             />
           </div>
           <div>
-            <span class="block text-xs font-medium text-slate-600">连通性</span>
+            <span class="field-label">连通性</span>
             <button
               type="button"
               class="mt-2 inline-flex w-full items-center justify-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-900 transition hover:border-[#d2d5dc] hover:bg-[#fbfbfc] active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-55"

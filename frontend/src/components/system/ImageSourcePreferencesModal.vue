@@ -2,6 +2,7 @@
 import BaseModal from '../BaseModal.vue';
 import SectionCard from '../ui/SectionCard.vue';
 import ModalFooterActions from '../ui/ModalFooterActions.vue';
+import { FIELD_INPUT_CLASS as fieldClass } from '../../utils/formStyles';
 
 defineProps({
   visible: { type: Boolean, default: false },
@@ -21,8 +22,6 @@ const emit = defineEmits([
   'use-registry-prefix',
 ]);
 
-const fieldClass =
-  'mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55';
 const ghostBtnClass =
   'inline-flex h-7 items-center rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700 transition hover:bg-slate-50';
 
@@ -42,7 +41,7 @@ function registryTitle(item) {
   >
     <div class="space-y-4">
       <SectionCard title="仓库前缀" description="拉取与创建时，为未带 registry 的镜像自动补前缀。">
-        <label for="imageSourceInput" class="block text-xs font-medium text-slate-600">镜像仓库前缀</label>
+        <label for="imageSourceInput" class="field-label">镜像仓库前缀</label>
         <input
           id="imageSourceInput"
           :value="imageSource"

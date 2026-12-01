@@ -10,7 +10,7 @@ const props = defineProps({
 </script>
 
 <template>
-  <div class="rounded-xl border border-slate-200 p-5 md:p-6">
+  <div class="panel-card">
     <div class="mb-4 flex items-center gap-2 text-sm font-semibold tracking-tight text-slate-900">
       <svg class="h-[18px] w-[18px] flex-shrink-0 text-slate-500" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M7.84 1.804A1 1 0 018.82 1h2.36a1 1 0 01.98.804l.331 1.652a6.993 6.993 0 011.929 1.115l1.598-.54a1 1 0 011.186.447l1.18 2.044a1 1 0 01-.205 1.251l-1.267 1.113a7.047 7.047 0 010 2.228l1.267 1.113a1 1 0 01.206 1.25l-1.18 2.045a1 1 0 01-1.187.447l-1.598-.54a6.993 6.993 0 01-1.929 1.115l-.33 1.652a1 1 0 01-.98.804H8.82a1 1 0 01-.98-.804l-.331-1.652a6.993 6.993 0 01-1.929-1.115l-1.598.54a1 1 0 01-1.186-.447l-1.18-2.044a1 1 0 01.205-1.251l1.267-1.114a7.05 7.05 0 010-2.227L1.821 7.773a1 1 0 01-.206-1.25l1.18-2.045a1 1 0 011.187-.447l1.598.54A6.993 6.993 0 017.51 3.456l.33-1.652zM10 13a3 3 0 100-6 3 3 0 000 6z" clip-rule="evenodd"/></svg>
       <span>基础参数</span>
@@ -19,23 +19,23 @@ const props = defineProps({
 
     <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
       <div>
-        <label for="containerUid" class="mb-2 block text-xs font-medium text-slate-600">用户标识 (UID)</label>
+        <label for="containerUid" class="mb-2 field-label">用户标识 (UID)</label>
         <input id="containerUid" v-model="props.form.uid" type="text" placeholder="可选" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:outline-none" />
         <p class="mt-2 text-xs leading-relaxed text-slate-500">留空则自动生成 UUID</p>
       </div>
 
       <div>
-        <label for="maxTime" class="mb-2 block text-xs font-medium text-slate-600">存活时间 (秒)</label>
+        <label for="maxTime" class="mb-2 field-label">存活时间 (秒)</label>
         <input id="maxTime" v-model="props.form.max_time" type="number" placeholder="3600" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400" />
       </div>
 
       <div>
-        <label for="containerCommand" class="mb-2 block text-xs font-medium text-slate-600">启动命令</label>
+        <label for="containerCommand" class="mb-2 field-label">启动命令</label>
         <input id="containerCommand" v-model="props.form.command" type="text" placeholder="可选" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400" />
       </div>
 
       <div>
-        <label for="containerTag" class="mb-2 block text-xs font-medium text-slate-600">构建标签</label>
+        <label for="containerTag" class="mb-2 field-label">构建标签</label>
         <div class="relative">
           <input
             id="containerTag"
@@ -56,7 +56,7 @@ const props = defineProps({
 
       <div class="md:col-span-2">
         <div class="mb-2 flex items-center justify-between gap-2">
-          <label for="containerNetworkSelect" class="block text-xs font-medium text-slate-600">网络</label>
+          <label for="containerNetworkSelect" class="field-label">网络</label>
         </div>
 
         <div class="relative">
@@ -77,7 +77,7 @@ const props = defineProps({
       </div>
 
       <div class="md:col-span-2">
-        <label for="trafficCaptureSelect" class="mb-2 block text-xs font-medium text-slate-600">流量取证</label>
+        <label for="trafficCaptureSelect" class="mb-2 field-label">流量取证</label>
         <div class="relative">
           <select
             id="trafficCaptureSelect"

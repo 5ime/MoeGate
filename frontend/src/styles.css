@@ -37,6 +37,27 @@
 }
 
 @layer components {
+  /* 通用外观：布局间距（mb-2 / mt-3 等）由使用处自行叠加 */
+  .panel-card {
+    @apply rounded-xl border border-slate-200 p-5 md:p-6;
+  }
+
+  .field-label {
+    @apply block text-xs font-medium text-slate-600;
+  }
+
+  .count-badge {
+    @apply rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-500;
+  }
+
+  .tab-eyebrow {
+    @apply text-[12px] font-medium uppercase tracking-wider text-slate-500;
+  }
+
+  .tab-title {
+    @apply mt-1 text-[24px] font-semibold leading-tight tracking-tight text-slate-900;
+  }
+
   /* Toast notification */
   .toast-notification {
     @apply fixed left-1/2 top-5 z-[12000] flex -translate-x-1/2 items-center gap-2.5 rounded-2xl border px-4 py-3 text-sm font-medium;

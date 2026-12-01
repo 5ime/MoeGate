@@ -44,11 +44,11 @@ async function copyMetrics() {
 
 <template>
   <section class="space-y-5">
-    <div class="rounded-xl border border-slate-200 p-5 md:p-6">
+    <div class="panel-card">
       <div class="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
         <div>
-          <p class="text-[12px] font-medium uppercase tracking-wider text-slate-500">主机概况</p>
-          <h2 class="mt-1 text-[24px] font-semibold leading-tight tracking-tight text-slate-900">状态总览</h2>
+          <p class="tab-eyebrow">主机概况</p>
+          <h2 class="tab-title">状态总览</h2>
         </div>
         <div class="flex items-center gap-2">
           <span class="hidden text-[11px] text-slate-500 sm:inline">{{ updatedAtText }}</span>
@@ -117,7 +117,7 @@ async function copyMetrics() {
       </div>
     </div>
 
-    <div class="rounded-xl border border-slate-200 p-5 md:p-6">
+    <div class="panel-card">
         <div class="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
           <h3 class="text-base font-semibold tracking-tight text-slate-900">资源趋势</h3>
           <span class="text-[13px] text-slate-500">最近 20 次采样</span>
@@ -146,7 +146,7 @@ async function copyMetrics() {
         </div>
     </div>
 
-    <div class="rounded-xl border border-slate-200 p-5 md:p-6">
+    <div class="panel-card">
       <div class="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
         <h3 class="text-base font-semibold tracking-tight text-slate-900">Metrics</h3>
         <div class="flex items-center gap-2">

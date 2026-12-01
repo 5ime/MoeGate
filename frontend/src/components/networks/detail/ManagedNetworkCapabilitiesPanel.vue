@@ -13,7 +13,7 @@ defineProps({
 <template>
   <SectionCard title="网络能力">
     <template #header>
-      <span class="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-500">3 项</span>
+      <span class="count-badge">3 项</span>
     </template>
     <div class="grid grid-cols-1 gap-3">
       <DetailFieldCell label="内部网络" :value="formatDetailBool(internal)" />

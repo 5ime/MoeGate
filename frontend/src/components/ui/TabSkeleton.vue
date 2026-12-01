@@ -6,7 +6,7 @@ defineProps({
 
 <template>
   <div class="space-y-5" role="status" aria-live="polite">
-    <div class="rounded-xl border border-slate-200 p-5 md:p-6">
+    <div class="panel-card">
       <div class="flex items-center justify-between gap-3">
         <div class="w-full max-w-[280px] space-y-2">
           <div class="h-3 w-24 animate-pulse rounded-full bg-slate-100"></div>

@@ -31,11 +31,11 @@ const {
 
 <template>
   <section class="space-y-5">
-    <div class="rounded-xl border border-slate-200 p-5 md:p-6">
+    <div class="panel-card">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p class="text-[12px] font-medium uppercase tracking-wider text-slate-500">创建向导</p>
-          <h2 class="mt-1 text-[24px] font-semibold leading-tight tracking-tight text-slate-900">创建新容器</h2>
+          <p class="tab-eyebrow">创建向导</p>
+          <h2 class="tab-title">创建新容器</h2>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <button

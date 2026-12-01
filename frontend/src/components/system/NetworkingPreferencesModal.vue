@@ -2,6 +2,7 @@
 import BaseModal from '../BaseModal.vue';
 import SectionCard from '../ui/SectionCard.vue';
 import ModalFooterActions from '../ui/ModalFooterActions.vue';
+import { FIELD_INPUT_CLASS as fieldClass } from '../../utils/formStyles';
 
 defineProps({
   visible: { type: Boolean, default: false },
@@ -16,9 +17,6 @@ const emit = defineEmits([
   'update:composeManagedSubnetPool',
   'update:composeManagedSubnetPrefix',
 ]);
-
-const fieldClass =
-  'mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55';
 
 function updateField(field, event) {
   emit(`update:${field}`, event.target.value);
@@ -37,7 +35,7 @@ function updateField(field, event) {
     <SectionCard title="地址分配" description="Compose 项目从该池划分子网；单容器手填 network 不受影响。">
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
-          <label for="composeSubnetPoolInput" class="block text-xs font-medium text-slate-600">地址池</label>
+          <label for="composeSubnetPoolInput" class="field-label">地址池</label>
           <input
             id="composeSubnetPoolInput"
             :value="composeManagedSubnetPool"
@@ -49,7 +47,7 @@ function updateField(field, event) {
           />
         </div>
         <div>
-          <label for="composeSubnetPrefixInput" class="block text-xs font-medium text-slate-600">项目子网前缀</label>
+          <label for="composeSubnetPrefixInput" class="field-label">项目子网前缀</label>
           <input
             id="composeSubnetPrefixInput"
             :value="composeManagedSubnetPrefix"

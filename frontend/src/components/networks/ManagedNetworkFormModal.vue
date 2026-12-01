@@ -3,6 +3,7 @@ import BaseModal from '../BaseModal.vue';
 import KeyValueLinesEditor from '../KeyValueLinesEditor.vue';
 import SectionCard from '../ui/SectionCard.vue';
 import ModalFooterActions from '../ui/ModalFooterActions.vue';
+import { FIELD_INPUT_CLASS as fieldClass } from '../../utils/formStyles';
 
 defineProps({
   visible: { type: Boolean, default: false },
@@ -35,9 +36,6 @@ const emit = defineEmits([
   'update:labelsText',
 ]);
 
-const fieldClass =
-  'mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55';
-
 const capabilityOptions = [
   { key: 'internal', label: '内部网络', description: '仅网络内互通' },
   { key: 'attachable', label: '允许附加', description: '允许后续手动连接' },
@@ -66,26 +64,26 @@ function updateBool(field, event) {
       <SectionCard title="基础配置" description="子网可填 172.33.0.1/24，系统会整理成标准网段；网关须在子网内。">
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label class="block text-xs font-medium text-slate-600">网络名称</label>
+            <label class="field-label">网络名称</label>
             <input :value="name" type="text" :disabled="saving" :class="fieldClass" placeholder="lab-net" @input="updateField('name', $event)" />
           </div>
           <div>
-            <label class="block text-xs font-medium text-slate-600">驱动</label>
+            <label class="field-label">驱动</label>
             <input :value="driver" type="text" :disabled="saving" :class="fieldClass" placeholder="bridge" @input="updateField('driver', $event)" />
           </div>
           <div>
-            <label class="block text-xs font-medium text-slate-600">子网</label>
+            <label class="field-label">子网</label>
             <input :value="subnet" type="text" :disabled="saving" :class="fieldClass" placeholder="172.28.0.0/16" @input="updateField('subnet', $event)" />
           </div>
           <div>
-            <label class="block text-xs font-medium text-slate-600">网关</label>
+            <label class="field-label">网关</label>
             <input :value="gateway" type="text" :disabled="saving" :class="fieldClass" placeholder="172.28.0.1" @input="updateField('gateway', $event)" />
           </div>
         </div>
       </SectionCard>
 
       <SectionCard title="关联与能力" description="归属 ID 可选，用于标记 Compose 项目或单容器来源。">
-        <label class="block text-xs font-medium text-slate-600">归属 ID</label>
+        <label class="field-label">归属 ID</label>
         <input
           :value="composeProjectId"
           type="text"

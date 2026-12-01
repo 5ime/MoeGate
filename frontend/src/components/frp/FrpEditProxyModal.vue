@@ -1,6 +1,7 @@
 <script setup>
 import BaseModal from '../BaseModal.vue';
 import ModalFooterActions from '../ui/ModalFooterActions.vue';
+import { FIELD_INPUT_CLASS as fieldClass } from '../../utils/formStyles';
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -42,19 +43,19 @@ function updateField(field, event) {
         </div>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
-            <label for="editFrpType" class="block text-xs font-medium text-slate-600">类型</label>
+            <label for="editFrpType" class="field-label">类型</label>
             <input
               id="editFrpType"
               :value="type"
               type="text"
               :disabled="pending"
               placeholder="tcp / http / https / udp"
-              class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
+              :class="fieldClass"
               @input="updateField('type', $event)"
             />
           </div>
           <div>
-            <label for="editFrpLocalPort" class="block text-xs font-medium text-slate-600">本地端口</label>
+            <label for="editFrpLocalPort" class="field-label">本地端口</label>
             <input
               id="editFrpLocalPort"
               :value="localPort"
@@ -62,12 +63,12 @@ function updateField(field, event) {
               min="1"
               :disabled="pending"
               placeholder="如: 8080"
-              class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
+              :class="fieldClass"
               @input="updateField('localPort', $event)"
             />
           </div>
           <div>
-            <label for="editFrpRemotePort" class="block text-xs font-medium text-slate-600">远程端口</label>
+            <label for="editFrpRemotePort" class="field-label">远程端口</label>
             <input
               id="editFrpRemotePort"
               :value="remotePort"
@@ -76,7 +77,7 @@ function updateField(field, event) {
               max="65535"
               :disabled="pending"
               placeholder="如: 20080"
-              class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
+              :class="fieldClass"
               @input="updateField('remotePort', $event)"
             />
           </div>
@@ -87,14 +88,14 @@ function updateField(field, event) {
         <div class="mb-3">
           <p class="text-xs font-semibold tracking-tight text-slate-900">域名</p>
         </div>
-        <label for="editFrpDomain" class="block text-xs font-medium text-slate-600">域名</label>
+        <label for="editFrpDomain" class="field-label">域名</label>
         <input
           id="editFrpDomain"
           :value="domain"
           type="text"
           :disabled="pending"
           placeholder="如: xxx.example.com"
-          class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
+          :class="fieldClass"
           @input="updateField('domain', $event)"
         />
       </div>

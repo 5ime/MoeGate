@@ -1,6 +1,7 @@
 <script setup>
 import BaseModal from '../BaseModal.vue';
 import ModalFooterActions from '../ui/ModalFooterActions.vue';
+import { FIELD_INPUT_CLASS as fieldClass } from '../../utils/formStyles';
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -47,7 +48,7 @@ function updateField(field, event) {
 
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label for="frpName" class="block text-xs font-medium text-slate-600">名称 *</label>
+              <label for="frpName" class="field-label">名称 *</label>
               <input
                 id="frpName"
                 :value="name"
@@ -55,12 +56,12 @@ function updateField(field, event) {
                 placeholder="如: web-uid-123"
                 required
                 :disabled="pending"
-                class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
+                :class="fieldClass"
                 @input="updateField('name', $event)"
               />
             </div>
             <div>
-              <label for="frpLocalPort" class="block text-xs font-medium text-slate-600">本地端口 *</label>
+              <label for="frpLocalPort" class="field-label">本地端口 *</label>
               <input
                 id="frpLocalPort"
                 :value="localPort"
@@ -69,7 +70,7 @@ function updateField(field, event) {
                 placeholder="如: 8080"
                 required
                 :disabled="pending"
-                class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
+                :class="fieldClass"
                 @input="updateField('localPort', $event)"
               />
             </div>
@@ -77,19 +78,19 @@ function updateField(field, event) {
 
           <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label for="frpType" class="block text-xs font-medium text-slate-600">类型</label>
+              <label for="frpType" class="field-label">类型</label>
               <input
                 id="frpType"
                 :value="type"
                 type="text"
                 placeholder="tcp / http / https / udp"
                 :disabled="pending"
-                class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
+                :class="fieldClass"
                 @input="updateField('type', $event)"
               />
             </div>
             <div>
-              <label for="frpRemotePort" class="block text-xs font-medium text-slate-600">远程端口</label>
+              <label for="frpRemotePort" class="field-label">远程端口</label>
               <input
                 id="frpRemotePort"
                 :value="remotePort"
@@ -98,7 +99,7 @@ function updateField(field, event) {
                 max="65535"
                 placeholder="如: 20080"
                 :disabled="pending"
-                class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
+                :class="fieldClass"
                 @input="updateField('remotePort', $event)"
               />
             </div>
@@ -110,14 +111,14 @@ function updateField(field, event) {
             <p class="text-xs font-semibold tracking-tight text-slate-900">域名（可选）</p>
             <p class="mt-1 text-xs text-slate-500">HTTP/HTTPS 可填写域名；TCP 通常留空。</p>
           </div>
-          <label for="frpDomain" class="block text-xs font-medium text-slate-600">域名</label>
+          <label for="frpDomain" class="field-label">域名</label>
           <input
             id="frpDomain"
             :value="domain"
             type="text"
             placeholder="如: sub.example.com"
             :disabled="pending"
-            class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
+            :class="fieldClass"
             @input="updateField('domain', $event)"
           />
         </div>
