@@ -108,7 +108,7 @@ FRP_VHOST_HTTP_PORT=80
 3. 多 service / 多端口场景下，FRP 配置会**批量写入** frpc，减少竞态
 4. 无端口映射的内部 service（如纯 DB）会自动跳过 FRP 注册
 5. 容器删除时，对应代理自动清理（含同一容器的多端口代理）
-6. 也可通过 [FRP API](api-frp.md) 手动管理代理
+6. 也可通过 [FRP API](api-resources.md#frp) 手动管理代理
 
 ### 运行态 API 可写字段（`PUT /api/v1/frp/settings`）
 
