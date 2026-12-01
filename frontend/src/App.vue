@@ -33,7 +33,6 @@ const {
   tabNavEl,
   tabIndicatorAnimated,
   tabIndicatorStyle,
-  tabTransitionName,
   setTabEl,
   switchTab,
   activeTabComponent,
@@ -149,11 +148,7 @@ const serviceDotClass = computed(() => ({
         <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <h1 class="text-[30px] font-semibold tracking-tight text-slate-900">MoeGate 控制台</h1>
-            <div class="relative mt-1 min-h-[1.25rem]">
-              <transition name="fade-soft" mode="out-in">
-                <p :key="activeTab.desc" class="text-sm text-slate-500">{{ activeTab.desc }}</p>
-              </transition>
-            </div>
+            <p class="mt-1 min-h-[1.25rem] text-sm text-slate-500">{{ activeTab.desc }}</p>
             <div class="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500">
               <span
                 class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors duration-300"
@@ -199,17 +194,15 @@ const serviceDotClass = computed(() => ({
         </div>
       </div>
 
-      <div class="relative overflow-x-hidden">
-        <transition :name="tabTransitionName">
-          <KeepAlive :max="8">
-            <div :key="activeTabKey" class="tab-page-panel p-6 md:p-9">
-              <ErrorBoundary>
-                <component :is="activeTabComponent" v-bind="activeTabProps" />
-              </ErrorBoundary>
-            </div>
-          </KeepAlive>
-        </transition>
-      </div>
+      <!-- 不做页面级过渡：切页同步完成。外层不再套 overflow-x-hidden，
+           否则 overflow-y 的 visible 会被算成 auto，让这层容器自己冒出滚动条 -->
+      <KeepAlive :max="8">
+        <div :key="activeTabKey" class="tab-page-panel p-6 md:p-9">
+          <ErrorBoundary>
+            <component :is="activeTabComponent" v-bind="activeTabProps" />
+          </ErrorBoundary>
+        </div>
+      </KeepAlive>
     </div>
 
     <footer class="mx-auto mt-6 max-w-[1260px] px-2 text-[11px] text-slate-500">

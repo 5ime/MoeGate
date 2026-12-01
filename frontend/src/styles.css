@@ -204,61 +204,6 @@
 /* Vue transition classes are composed at runtime, so Tailwind's content
    scanner cannot see them. Keep them outside @layer to avoid being purged. */
 
-/* Tab page transitions (directional) */
-.tab-page-forward-enter-active,
-.tab-page-forward-leave-active,
-.tab-page-back-enter-active,
-.tab-page-back-leave-active {
-  transition-property: opacity, transform;
-  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
-}
-
-.tab-page-forward-enter-active,
-.tab-page-back-enter-active {
-  transition-duration: 0.28s;
-}
-
-.tab-page-forward-leave-active,
-.tab-page-back-leave-active {
-  transition-duration: 0.18s;
-  /* 交叉过渡：旧页脱离文档流并铺满容器，避免两页叠放撑高容器 */
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.tab-page-forward-enter-from {
-  opacity: 0;
-  transform: translateX(14px);
-}
-
-.tab-page-forward-leave-to {
-  opacity: 0;
-  transform: translateX(-10px);
-}
-
-.tab-page-back-enter-from {
-  opacity: 0;
-  transform: translateX(-14px);
-}
-
-.tab-page-back-leave-to {
-  opacity: 0;
-  transform: translateX(10px);
-}
-
-/* Soft crossfade (header desc, etc.) */
-.fade-soft-enter-active,
-.fade-soft-leave-active {
-  transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.32, 0.72, 0, 1);
-}
-
-.fade-soft-enter-from,
-.fade-soft-leave-to {
-  opacity: 0;
-  transform: translateY(3px);
-}
-
 /* Overlay / loading / login */
 .overlay-fade-enter-active,
 .overlay-fade-leave-active {
@@ -324,12 +269,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tab-page-forward-enter-active,
-  .tab-page-forward-leave-active,
-  .tab-page-back-enter-active,
-  .tab-page-back-leave-active,
-  .fade-soft-enter-active,
-  .fade-soft-leave-active,
   .overlay-fade-enter-active,
   .overlay-fade-leave-active,
   .overlay-fade-enter-active .login-panel,
@@ -343,12 +282,6 @@
     transition-duration: 0.01ms !important;
   }
 
-  .tab-page-forward-enter-from,
-  .tab-page-forward-leave-to,
-  .tab-page-back-enter-from,
-  .tab-page-back-leave-to,
-  .fade-soft-enter-from,
-  .fade-soft-leave-to,
   .overlay-fade-enter-from .login-panel,
   .overlay-fade-leave-to .login-panel,
   .modal-fade-enter-from .modal-panel,

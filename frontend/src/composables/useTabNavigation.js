@@ -18,7 +18,6 @@ export function useTabNavigation({
 
   const tabNavEl = ref(null);
   const tabEls = ref({});
-  const tabDirection = ref(1);
   // 首次定位指示条时关掉过渡，避免刷新后从第一个 tab 滑过来
   const tabIndicatorAnimated = ref(false);
   const tabIndicatorStyle = ref({
@@ -29,14 +28,6 @@ export function useTabNavigation({
   });
 
   const activeTabMeta = computed(() => tabs.find((tab) => tab.key === activeTab.value) || tabs[0]);
-  const tabTransitionName = computed(() => (
-    tabDirection.value >= 0 ? 'tab-page-forward' : 'tab-page-back'
-  ));
-
-  function tabIndexOf(tabKey) {
-    const index = tabs.findIndex((tab) => tab.key === tabKey);
-    return index >= 0 ? index : 0;
-  }
 
   function normalizeTabKey(tabKey) {
     return validTabKeys.has(tabKey) ? tabKey : DEFAULT_TAB_KEY;
@@ -90,16 +81,13 @@ export function useTabNavigation({
 
   async function activateTab(tabKey, { syncHash = true } = {}) {
     const nextTabKey = normalizeTabKey(tabKey);
-    const prevIndex = tabIndexOf(activeTab.value);
-    const nextIndex = tabIndexOf(nextTabKey);
-    if (nextTabKey !== activeTab.value) {
-      tabDirection.value = nextIndex >= prevIndex ? 1 : -1;
-    }
     uiStore.setActiveTab(nextTabKey);
     if (syncHash) updateHashForTab(nextTabKey);
     updateTabIndicator({ scrollIntoView: true });
-    if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+    // 平滑回顶会和 tab 过渡抢主线程，长页面滚回顶部要几百毫秒且每帧重绘。
+    // 切 tab 时直接定位到顶部，避免这段滚动动画。
+    if (typeof window !== 'undefined' && window.scrollY > 0) {
+      window.scrollTo(0, 0);
     }
     await runTabLoader(nextTabKey);
   }
@@ -182,8 +170,6 @@ export function useTabNavigation({
     activeTabKey: activeTab,
     tabNavEl,
     tabEls,
-    tabDirection,
-    tabTransitionName,
     tabIndicatorAnimated,
     tabIndicatorStyle,
     normalizeTabKey,
