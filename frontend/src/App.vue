@@ -194,8 +194,6 @@ const serviceDotClass = computed(() => ({
         </div>
       </div>
 
-      <!-- 不做页面级过渡：切页同步完成。外层不再套 overflow-x-hidden，
-           否则 overflow-y 的 visible 会被算成 auto，让这层容器自己冒出滚动条 -->
       <KeepAlive :max="8">
         <div :key="activeTabKey" class="tab-page-panel p-6 md:p-9">
           <ErrorBoundary>

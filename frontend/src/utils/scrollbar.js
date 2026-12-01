@@ -11,7 +11,7 @@ export function ensureScrollbarPlugins() {
 /** 全局默认：浅色细条、滚动时显示、点击轨道可跳转 */
 export const defaultScrollbarOptions = {
   overflow: {
-    x: 'scroll',
+    x: 'hidden',
     y: 'scroll',
   },
   scrollbars: {

@@ -166,7 +166,7 @@ export function useAppAuth({
     await loadPersistedWebUiSettings();
     syncRuntimeSettings();
     uiStore.showMessage('登录成功', 'success');
-    await runTabLoader(activeTab.value);
+    await runTabLoader(activeTab.value, { force: true });
     startAutoRefresh();
   }
 

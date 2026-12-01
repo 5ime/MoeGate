@@ -69,11 +69,19 @@ export function useTabNavigation({
     }, getPollIntervalMs());
   }
 
-  async function runTabLoader(tabKey) {
+  const TAB_LOADER_TTL_MS = 8000;
+  const lastLoadAt = {};
+
+  async function runTabLoader(tabKey, { force = false } = {}) {
     if (!loggedIn.value) return;
-    const loader = tabLoaders[normalizeTabKey(tabKey)] || tabLoaders[DEFAULT_TAB_KEY];
+    const key = normalizeTabKey(tabKey);
+    if (!force && lastLoadAt[key] && Date.now() - lastLoadAt[key] < TAB_LOADER_TTL_MS) {
+      return;
+    }
+    const loader = tabLoaders[key] || tabLoaders[DEFAULT_TAB_KEY];
     try {
       await loader();
+      lastLoadAt[key] = Date.now();
     } catch (error) {
       uiStore.showMessage(error.message || '标签页加载失败', 'error');
     }
@@ -84,8 +92,6 @@ export function useTabNavigation({
     uiStore.setActiveTab(nextTabKey);
     if (syncHash) updateHashForTab(nextTabKey);
     updateTabIndicator({ scrollIntoView: true });
-    // 平滑回顶会和 tab 过渡抢主线程，长页面滚回顶部要几百毫秒且每帧重绘。
-    // 切 tab 时直接定位到顶部，避免这段滚动动画。
     if (typeof window !== 'undefined' && window.scrollY > 0) {
       window.scrollTo(0, 0);
     }
@@ -132,17 +138,13 @@ export function useTabNavigation({
       }
 
       if (scrollIntoView && typeof el.scrollIntoView === 'function') {
-        el.scrollIntoView({
-          behavior: animate ? 'smooth' : 'auto',
-          inline: 'nearest',
-          block: 'nearest',
-        });
+        el.scrollIntoView({ behavior: 'auto', inline: 'nearest', block: 'nearest' });
       }
     });
   }
 
   async function refreshActiveTab() {
-    await runTabLoader(activeTab.value);
+    await runTabLoader(activeTab.value, { force: true });
   }
 
   async function onHashChange() {

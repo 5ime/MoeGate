@@ -21,7 +21,7 @@ function lazyTab(loader) {
   return defineAsyncComponent({
     loader,
     loadingComponent: TabSkeleton,
-    delay: 120,
+    delay: 0,
     timeout: 20000,
     onError(error, retry, fail, attempts) {
       if (attempts <= 2) {
@@ -156,10 +156,6 @@ export function useAppShell() {
     },
   );
 
-  watch(activeTabKey, async () => {
-    updateTabIndicator();
-  });
-
   const handleWindowResize = () => updateTabIndicator();
 
   onMounted(async () => {
@@ -189,7 +185,7 @@ export function useAppShell() {
       uiStore.showMessage(error.message || '加载持久化设置失败，已使用本地设置', 'warning');
     }
     auth.syncRuntimeSettings();
-    await runTabLoader(activeTabKey.value);
+    await runTabLoader(activeTabKey.value, { force: true });
     startAutoRefresh();
     await stopInitialLoading(loadSeq);
     updateTabIndicator({ animate: false });
