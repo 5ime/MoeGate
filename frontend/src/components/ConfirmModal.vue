@@ -30,11 +30,11 @@ const emit = defineEmits(['confirm', 'cancel', 'update:checkboxChecked']);
 
     <label
       v-if="checkboxLabel"
-      class="mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs leading-5 text-slate-700"
+      class="mt-4 flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs leading-5 text-slate-700"
     >
       <input
         type="checkbox"
-        class="mt-0.5 rounded border-slate-300"
+        class="rounded border-slate-300"
         :checked="checkboxChecked"
         :disabled="loading"
         @change="emit('update:checkboxChecked', $event.target.checked)"

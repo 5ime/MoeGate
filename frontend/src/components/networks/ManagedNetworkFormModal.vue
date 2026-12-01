@@ -102,7 +102,7 @@ function updateBool(field, event) {
             <input
               :checked="option.key === 'internal' ? internal : option.key === 'attachable' ? attachable : enableIpv6"
               type="checkbox"
-              class="mt-0.5 h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-400"
+              class="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-400"
               :disabled="saving"
               @change="updateBool(option.key, $event)"
             />
