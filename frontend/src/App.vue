@@ -199,10 +199,10 @@ const serviceDotClass = computed(() => ({
         </div>
       </div>
 
-      <div class="relative overflow-x-hidden p-6 md:p-9">
-        <transition :name="tabTransitionName" mode="out-in">
+      <div class="relative overflow-x-hidden">
+        <transition :name="tabTransitionName">
           <KeepAlive :max="8">
-            <div :key="activeTabKey" class="tab-page-panel">
+            <div :key="activeTabKey" class="tab-page-panel p-6 md:p-9">
               <ErrorBoundary>
                 <component :is="activeTabComponent" v-bind="activeTabProps" />
               </ErrorBoundary>

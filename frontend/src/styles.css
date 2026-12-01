@@ -120,22 +120,6 @@
     --toast-icon-fg: #2563eb;
   }
 
-  /* Toast transition */
-  .toast-enter-active {
-    transition: all 0.35s cubic-bezier(0.21, 1.02, 0.73, 1);
-  }
-  .toast-leave-active {
-    transition: all 0.25s cubic-bezier(0.55, 0, 1, 0.45);
-  }
-  .toast-enter-from {
-    opacity: 0;
-    transform: translateX(-50%) translateY(-16px) scale(0.95);
-  }
-  .toast-leave-to {
-    opacity: 0;
-    transform: translateX(-50%) translateY(-10px) scale(0.97);
-  }
-
   .trend-bars .uplot {
     @apply block;
   }
@@ -215,105 +199,128 @@
   .entity-flash {
     animation: entityFlash 1.15s ease;
   }
+}
 
-  /* Tab page transitions (directional) */
-  .tab-page-forward-enter-active,
-  .tab-page-forward-leave-active,
-  .tab-page-back-enter-active,
-  .tab-page-back-leave-active {
-    transition-property: opacity, transform;
-    transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
-  }
+/* Vue transition classes are composed at runtime, so Tailwind's content
+   scanner cannot see them. Keep them outside @layer to avoid being purged. */
 
-  .tab-page-forward-enter-active,
-  .tab-page-back-enter-active {
-    transition-duration: 0.28s;
-  }
+/* Tab page transitions (directional) */
+.tab-page-forward-enter-active,
+.tab-page-forward-leave-active,
+.tab-page-back-enter-active,
+.tab-page-back-leave-active {
+  transition-property: opacity, transform;
+  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
 
-  .tab-page-forward-leave-active,
-  .tab-page-back-leave-active {
-    transition-duration: 0.18s;
-  }
+.tab-page-forward-enter-active,
+.tab-page-back-enter-active {
+  transition-duration: 0.28s;
+}
 
-  .tab-page-forward-enter-from {
-    opacity: 0;
-    transform: translateX(14px);
-  }
+.tab-page-forward-leave-active,
+.tab-page-back-leave-active {
+  transition-duration: 0.18s;
+  /* 交叉过渡：旧页脱离文档流并铺满容器，避免两页叠放撑高容器 */
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
 
-  .tab-page-forward-leave-to {
-    opacity: 0;
-    transform: translateX(-10px);
-  }
+.tab-page-forward-enter-from {
+  opacity: 0;
+  transform: translateX(14px);
+}
 
-  .tab-page-back-enter-from {
-    opacity: 0;
-    transform: translateX(-14px);
-  }
+.tab-page-forward-leave-to {
+  opacity: 0;
+  transform: translateX(-10px);
+}
 
-  .tab-page-back-leave-to {
-    opacity: 0;
-    transform: translateX(10px);
-  }
+.tab-page-back-enter-from {
+  opacity: 0;
+  transform: translateX(-14px);
+}
 
-  /* Soft crossfade (header desc, etc.) */
-  .fade-soft-enter-active,
-  .fade-soft-leave-active {
-    transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.32, 0.72, 0, 1);
-  }
+.tab-page-back-leave-to {
+  opacity: 0;
+  transform: translateX(10px);
+}
 
-  .fade-soft-enter-from,
-  .fade-soft-leave-to {
-    opacity: 0;
-    transform: translateY(3px);
-  }
+/* Soft crossfade (header desc, etc.) */
+.fade-soft-enter-active,
+.fade-soft-leave-active {
+  transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.32, 0.72, 0, 1);
+}
 
-  /* Overlay / loading / login */
-  .overlay-fade-enter-active,
-  .overlay-fade-leave-active {
-    transition: opacity 0.28s ease;
-  }
+.fade-soft-enter-from,
+.fade-soft-leave-to {
+  opacity: 0;
+  transform: translateY(3px);
+}
 
-  .overlay-fade-enter-from,
-  .overlay-fade-leave-to {
-    opacity: 0;
-  }
+/* Overlay / loading / login */
+.overlay-fade-enter-active,
+.overlay-fade-leave-active {
+  transition: opacity 0.28s ease;
+}
 
-  .overlay-fade-enter-active .login-panel,
-  .overlay-fade-leave-active .login-panel {
-    transition: opacity 0.28s ease, transform 0.28s cubic-bezier(0.32, 0.72, 0, 1);
-  }
+.overlay-fade-enter-from,
+.overlay-fade-leave-to {
+  opacity: 0;
+}
 
-  .overlay-fade-enter-from .login-panel,
-  .overlay-fade-leave-to .login-panel {
-    opacity: 0;
-    transform: translateY(10px) scale(0.98);
-  }
+.overlay-fade-enter-active .login-panel,
+.overlay-fade-leave-active .login-panel {
+  transition: opacity 0.28s ease, transform 0.28s cubic-bezier(0.32, 0.72, 0, 1);
+}
 
-  /* Modal shell */
-  .modal-fade-enter-active,
-  .modal-fade-leave-active {
-    transition: opacity 0.22s ease;
-  }
+.overlay-fade-enter-from .login-panel,
+.overlay-fade-leave-to .login-panel {
+  opacity: 0;
+  transform: translateY(10px) scale(0.98);
+}
 
-  .modal-fade-enter-active .modal-panel,
-  .modal-fade-leave-active .modal-panel {
-    transition: opacity 0.22s ease, transform 0.28s cubic-bezier(0.32, 0.72, 0, 1);
-  }
+/* Modal shell */
+.modal-fade-enter-active,
+.modal-fade-leave-active {
+  transition: opacity 0.22s ease;
+}
 
-  .modal-fade-enter-from,
-  .modal-fade-leave-to {
-    opacity: 0;
-  }
+.modal-fade-enter-active .modal-panel,
+.modal-fade-leave-active .modal-panel {
+  transition: opacity 0.22s ease, transform 0.28s cubic-bezier(0.32, 0.72, 0, 1);
+}
 
-  .modal-fade-enter-from .modal-panel {
-    opacity: 0;
-    transform: translateY(12px) scale(0.98);
-  }
+.modal-fade-enter-from,
+.modal-fade-leave-to {
+  opacity: 0;
+}
 
-  .modal-fade-leave-to .modal-panel {
-    opacity: 0;
-    transform: translateY(8px) scale(0.985);
-  }
+.modal-fade-enter-from .modal-panel {
+  opacity: 0;
+  transform: translateY(12px) scale(0.98);
+}
+
+.modal-fade-leave-to .modal-panel {
+  opacity: 0;
+  transform: translateY(8px) scale(0.985);
+}
+
+/* Toast transition */
+.toast-enter-active {
+  transition: all 0.35s cubic-bezier(0.21, 1.02, 0.73, 1);
+}
+.toast-leave-active {
+  transition: all 0.25s cubic-bezier(0.55, 0, 1, 0.45);
+}
+.toast-enter-from {
+  opacity: 0;
+  transform: translateX(-50%) translateY(-16px) scale(0.95);
+}
+.toast-leave-to {
+  opacity: 0;
+  transform: translateX(-50%) translateY(-10px) scale(0.97);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -375,7 +382,4 @@
   --os-handle-bg: rgba(15, 23, 42, 0.22);
   --os-handle-bg-hover: rgba(15, 23, 42, 0.36);
   --os-handle-bg-active: rgba(15, 23, 42, 0.48);
-}
-
-@media (max-width: 768px) {
 }
