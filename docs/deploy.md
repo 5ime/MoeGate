@@ -113,7 +113,7 @@ SSE 并发另有硬上限 `SSE_MAX_CONCURRENT_STREAMS`（默认 8），超出直
 | `ENABLE_PUBLIC_METRICS` | | 注册 `/metrics` 端点（须配合 `METRICS_TOKEN`；生产模式启用时 token 必填） |
 | `METRICS_TOKEN` | 启用 `/metrics` 时 **是** | 抓取 `/metrics` 时须在请求头携带 `X-Metrics-Token`（不支持 query token；未配置 token 时返回 401） |
 | `IMAGE_SOURCE` | | 全局镜像前缀，拉取镜像时自动拼接 |
-| `ALLOW_BUILD_IMAGE_REUSE` | | Dockerfile/Compose build 时，同名 tag 已存在是否跳过重建（默认 `true`）；关闭后每次强制 build，便于停用时 `delete_image` 清掉本实例镜像 |
+| `ALLOW_BUILD_IMAGE_REUSE` | | 同名 tag 是否跳过重建（默认 `true`）；关复用后每次强制 build，`delete_image` 更安全 |
 | `IMAGE_PULL_TIMEOUT_SEC` | | 镜像自动拉取的总时长上限（默认 `300`）；仓库不可达时不再无限挂起 |
 | `MOEGATE_NODE_SECRET` | | 调用者身份签名密钥；留空则不按归属隔离（见 [identity.md](identity.md)） |
 | `MOEGATE_REQUIRE_IDENTITY` | | 拒绝未签名的 API Key 直调（默认 `true`；WebUI 会话始终按管理员放行） |

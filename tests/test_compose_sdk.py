@@ -5,6 +5,7 @@ import pytest
 
 from config import config
 from core.exceptions import ValidationError
+from services.container.compose import _resolve_compose_service_image
 from services.container.compose_policy import (
     collect_unsupported_compose_fields,
     order_compose_services,
@@ -24,6 +25,31 @@ def allowed_base(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "ALLOWED_BASE_DIR", str(base_dir))
     monkeypatch.setattr(config, "DEBUG", True)
     return base_dir, project_dir
+
+
+def test_compose_default_image_is_path_plus_service_sanitized(allowed_base):
+    base_dir, _project_dir = allowed_base
+    compose_path = str(base_dir / "vulhub" / "CVE-2026-33032" / "docker" / "docker-compose.yml")
+    os.makedirs(os.path.dirname(compose_path), exist_ok=True)
+    open(compose_path, "w", encoding="utf-8").close()
+    assert _resolve_compose_service_image(compose_path, "pwn-stack", {}) == (
+        "vulhub-cve-2026-33032-docker-pwn-stack"
+    )
+
+
+def test_compose_explicit_image_kept_and_services_differ(allowed_base):
+    base_dir, _project_dir = allowed_base
+    compose_path = str(base_dir / "labs" / "moesec" / "docker-compose.yml")
+    os.makedirs(os.path.dirname(compose_path), exist_ok=True)
+    open(compose_path, "w", encoding="utf-8").close()
+
+    assert _resolve_compose_service_image(
+        compose_path, "web", {"image": "custom/web:1.0"}
+    ) == "custom/web:1.0"
+    web = _resolve_compose_service_image(compose_path, "web", {})
+    db = _resolve_compose_service_image(compose_path, "db", {})
+    assert web == "labs-moesec-web"
+    assert db == "labs-moesec-db"
 
 
 def test_shared_flag_warning_only_for_multi_service_missing_flag():

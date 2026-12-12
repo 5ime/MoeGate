@@ -107,9 +107,10 @@ def test_list_containers_uses_managed_label_filter(monkeypatch):
     fake_client = MagicMock()
     fake_client.containers = fake_containers
 
-    def _capture_list(all=False, filters=None):
+    def _capture_list(all=False, filters=None, ignore_removed=False):
         captured["all"] = all
         captured["filters"] = filters
+        captured["ignore_removed"] = ignore_removed
         return []
 
     fake_containers.list.side_effect = _capture_list
@@ -120,6 +121,7 @@ def test_list_containers_uses_managed_label_filter(monkeypatch):
     assert response.status_code == 200
     assert captured["all"] is True
     assert captured["filters"] == {"label": "moegate.managed=true"}
+    assert captured["ignore_removed"] is True
 
 
 def test_get_container_non_managed_returns_404(monkeypatch):

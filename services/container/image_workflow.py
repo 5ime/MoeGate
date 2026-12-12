@@ -279,56 +279,91 @@ def disable_docker_credentials(client):
                 logger.warning("恢复凭证配置时出现警告: %s", restore_err)
 
 
+def _allow_build_image_reuse() -> bool:
+    return bool(getattr(default_config, "ALLOW_BUILD_IMAGE_REUSE", True))
+
+
+def _resolve_build_context(path: str) -> str:
+    resolved = os.path.normpath(path)
+    if os.path.isfile(resolved):
+        resolved = os.path.dirname(resolved)
+    if not os.path.exists(resolved):
+        raise ImageBuildError(f"构建路径不存在: {resolved}")
+    if not os.path.isdir(resolved):
+        raise ImageBuildError(f"构建路径不是目录: {resolved}")
+    return resolved
+
+
+def _new_build_tag(tag: Optional[str]) -> str:
+    return tag or f"dynamic-container-{random.randint(100000, 999999)}"
+
+
+def _format_build_error(exc: Exception) -> str:
+    error_msg = str(exc)
+    build_log = getattr(exc, "build_log", None) or []
+    if build_log:
+        text = "\n".join([log.get("stream", "") for log in build_log if log.get("stream")])
+        if text:
+            error_msg = f"{error_msg}\n构建日志:\n{text[-500:]}"
+    return error_msg
+
+
+def _register_built_image(image, tag: str):
+    register_managed_image(
+        image.id,
+        source="build",
+        requested_image=tag,
+        resolved_image=tag,
+        tags=list(getattr(image, "tags", None) or []),
+    )
+
+
+def _try_reuse_built_image(client, tag: Optional[str]):
+    if not tag or not _allow_build_image_reuse():
+        return None
+    try:
+        image = client.images.get(tag)
+    except docker.errors.ImageNotFound:
+        return None
+    logger.info("使用已存在的镜像: %s", tag)
+    _register_built_image(image, tag)
+    return image
+
+
+def _build_credentials_context(client):
+    if getattr(default_config, "DISABLE_DOCKER_CREDENTIALS", False):
+        return disable_docker_credentials(client)
+    return contextmanager(lambda: (yield))()
+
+
+def _build_image_kwargs(path: str, tag: str, dockerfile: Optional[str], *, streaming: bool = False) -> dict:
+    kwargs = {"path": path, "tag": tag, "rm": True, "forcerm": True}
+    if streaming:
+        kwargs["decode"] = True
+    if dockerfile:
+        kwargs["dockerfile"] = dockerfile
+    return kwargs
+
+
 def build_or_get_image(path: str, tag: Optional[str], dockerfile: Optional[str] = None):
     """构建或获取 Docker 镜像。"""
     client = ensure_client()
     if not client:
         raise DockerConnectionError("Docker客户端不可用")
 
-    path = os.path.normpath(path)
+    path = _resolve_build_context(path)
+    reused = _try_reuse_built_image(client, tag)
+    if reused is not None:
+        return reused
 
-    if os.path.isfile(path):
-        path = os.path.dirname(path)
-
-    if not os.path.exists(path):
-        raise ImageBuildError(f"构建路径不存在: {path}")
-
-    if not os.path.isdir(path):
-        raise ImageBuildError(f"构建路径不是目录: {path}")
-
-    if tag:
-        try:
-            image = client.images.get(tag)
-            logger.info("使用已存在的镜像: %s", tag)
-            register_managed_image(
-                image.id,
-                source="build",
-                requested_image=tag,
-                resolved_image=tag,
-                tags=list(getattr(image, "tags", None) or []),
-            )
-            return image
-        except docker.errors.ImageNotFound:
-            logger.info("镜像 %s 不存在，开始构建", tag)
-
-    final_tag = tag or f"dynamic-container-{random.randint(100000, 999999)}"
+    final_tag = _new_build_tag(tag)
     logger.info("开始构建镜像: %s, 路径: %s", final_tag, path)
 
-    use_disable_creds = getattr(default_config, "DISABLE_DOCKER_CREDENTIALS", False)
-    context_mgr = disable_docker_credentials(client) if use_disable_creds else contextmanager(lambda: (yield))()
-    build_kwargs: dict = {"path": path, "tag": final_tag, "rm": True, "forcerm": True}
-    if dockerfile:
-        build_kwargs["dockerfile"] = dockerfile
-    with context_mgr:
+    with _build_credentials_context(client):
         try:
-            image, _ = client.images.build(**build_kwargs)
+            image, _ = client.images.build(**_build_image_kwargs(path, final_tag, dockerfile))
         except docker.errors.BuildError as e:
-            error_msg = str(e)
-            build_log = ""
-            if hasattr(e, "build_log") and e.build_log:
-                build_log = "\n".join([log.get("stream", "") for log in e.build_log if log.get("stream")])
-                if build_log:
-                    error_msg = f"{error_msg}\n构建日志:\n{build_log[-500:]}"
+            error_msg = _format_build_error(e)
             logger.error("镜像构建失败: %s", error_msg)
             raise ImageBuildError(f"构建镜像失败: {error_msg}")
         except docker.errors.APIError as e:
@@ -340,15 +375,9 @@ def build_or_get_image(path: str, tag: Optional[str], dockerfile: Optional[str] 
             logger.exception(error_msg)
             raise ImageBuildError(error_msg)
 
-        logger.info("镜像构建成功: %s", final_tag)
-        register_managed_image(
-            image.id,
-            source="build",
-            requested_image=final_tag,
-            resolved_image=final_tag,
-            tags=list(getattr(image, "tags", None) or []),
-        )
-        return image
+    logger.info("镜像构建成功: %s", final_tag)
+    _register_built_image(image, final_tag)
+    return image
 
 
 def build_or_get_image_streaming(path: str, tag: Optional[str], dockerfile: Optional[str] = None):
@@ -357,34 +386,18 @@ def build_or_get_image_streaming(path: str, tag: Optional[str], dockerfile: Opti
     if not client:
         raise DockerConnectionError("Docker客户端不可用")
 
-    path = os.path.normpath(path)
-    if os.path.isfile(path):
-        path = os.path.dirname(path)
-    if not os.path.exists(path):
-        raise ImageBuildError(f"构建路径不存在: {path}")
-    if not os.path.isdir(path):
-        raise ImageBuildError(f"构建路径不是目录: {path}")
+    path = _resolve_build_context(path)
+    if _try_reuse_built_image(client, tag) is not None:
+        yield f"镜像 {tag} 已存在，跳过构建"
+        yield "__IMAGE_READY__"
+        return
 
-    if tag:
-        try:
-            client.images.get(tag)
-            yield f"镜像 {tag} 已存在，跳过构建"
-            yield "__IMAGE_READY__"
-            return
-        except docker.errors.ImageNotFound:
-            yield f"镜像 {tag} 不存在，开始构建..."
-
-    final_tag = tag or f"dynamic-container-{random.randint(100000, 999999)}"
+    final_tag = _new_build_tag(tag)
     yield f"开始构建镜像: {final_tag}"
 
-    use_disable_creds = getattr(default_config, "DISABLE_DOCKER_CREDENTIALS", False)
-    context_mgr = disable_docker_credentials(client) if use_disable_creds else contextmanager(lambda: (yield))()
-    build_kwargs: dict = {"path": path, "tag": final_tag, "rm": True, "forcerm": True, "decode": True}
-    if dockerfile:
-        build_kwargs["dockerfile"] = dockerfile
-    with context_mgr:
+    with _build_credentials_context(client):
         try:
-            resp = client.api.build(**build_kwargs)
+            resp = client.api.build(**_build_image_kwargs(path, final_tag, dockerfile, streaming=True))
             for chunk in resp:
                 if "stream" in chunk:
                     line = chunk["stream"].rstrip("\n")
@@ -395,12 +408,7 @@ def build_or_get_image_streaming(path: str, tag: Optional[str], dockerfile: Opti
         except ImageBuildError:
             raise
         except docker.errors.BuildError as e:
-            error_msg = str(e)
-            if hasattr(e, "build_log") and e.build_log:
-                build_log = "\n".join([log.get("stream", "") for log in e.build_log if log.get("stream")])
-                if build_log:
-                    error_msg = f"{error_msg}\n构建日志:\n{build_log[-500:]}"
-            raise ImageBuildError(f"构建镜像失败: {error_msg}")
+            raise ImageBuildError(f"构建镜像失败: {_format_build_error(e)}")
         except docker.errors.APIError as e:
             raise ImageBuildError(f"Docker API错误: {str(e)}")
         except Exception as e:

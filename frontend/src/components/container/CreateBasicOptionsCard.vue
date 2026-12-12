@@ -52,6 +52,9 @@ const props = defineProps({
             镜像模式下不可用
           </div>
         </div>
+        <p v-if="props.form.source !== 'image'" class="mt-1.5 text-xs leading-relaxed text-slate-500">
+          同名本地镜像可复用；关闭构建复用时强制重建。
+        </p>
       </div>
 
       <div class="md:col-span-2">

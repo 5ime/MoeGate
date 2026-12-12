@@ -21,7 +21,7 @@ def get_image_source_setting():
 
 @bp.route("/settings/image-source", methods=["PUT"])
 @require_api_key
-@validate_json(required=["image_source"])
+@validate_json()
 @rate_limit(max_per_min=20)
 def update_image_source_setting():
     validation_error, result = runtime_settings.update_image_source(g.json or {})

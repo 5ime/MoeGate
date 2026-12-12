@@ -1,6 +1,8 @@
 """Compose 项目启动编排。"""
+import hashlib
 import logging
 import os
+import re
 import uuid
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
@@ -44,6 +46,44 @@ from utils.docker_image import resolve_image_reference
 from utils.path_validator import validate_path
 
 logger = logging.getLogger(__name__)
+
+_COMPOSE_DEFAULT_IMAGE_MAX_LEN = 128
+_COMPOSE_IMAGE_INVALID_RE = re.compile(r"[^a-z0-9._-]+")
+_COMPOSE_IMAGE_MULTI_SEP_RE = re.compile(r"-{2,}")
+
+
+def _sanitize_compose_image_name(raw: str) -> str:
+    text = str(raw or "").strip().lower().replace("\\", "/").replace("/", "-").replace(".", "-")
+    text = _COMPOSE_IMAGE_INVALID_RE.sub("-", text)
+    text = _COMPOSE_IMAGE_MULTI_SEP_RE.sub("-", text).strip(".-") or "compose-image"
+    if len(text) <= _COMPOSE_DEFAULT_IMAGE_MAX_LEN:
+        return text
+    digest = hashlib.sha1(text.encode("utf-8")).hexdigest()[:8]
+    keep = _COMPOSE_DEFAULT_IMAGE_MAX_LEN - 1 - len(digest)
+    prefix = text[:keep].rstrip(".-") or "compose"
+    return f"{prefix}-{digest}"
+
+
+def _compose_project_relpath(compose_path: str) -> str:
+    compose_dir = os.path.dirname(os.path.abspath(compose_path))
+    fallback = os.path.basename(compose_dir) or "compose"
+    base = os.path.realpath(getattr(default_config, "ALLOWED_BASE_DIR", "") or "")
+    if not base:
+        return fallback
+    try:
+        rel = os.path.relpath(compose_dir, base)
+    except ValueError:
+        return fallback
+    if rel in (".", "") or rel.startswith("..") or os.path.isabs(rel):
+        return fallback
+    return rel.replace("\\", "/")
+
+
+def _resolve_compose_service_image(compose_path: str, service_name: str, service: Dict[str, Any]) -> str:
+    explicit = service.get("image")
+    if explicit is not None and str(explicit).strip():
+        return str(explicit).strip()
+    return _sanitize_compose_image_name(f"{_compose_project_relpath(compose_path)}-{service_name}")
 
 
 def _resolve_and_validate_compose_build(compose_path: str, build_spec) -> Tuple[str, Optional[str]]:
@@ -229,7 +269,7 @@ def _iter_compose_start(
                 service["container_name"] = str(uuid.uuid4())
             else:
                 service["container_name"] = uid
-            service["image"] = service.get("image", name)
+            service["image"] = _resolve_compose_service_image(compose_path, name, service)
             apply_compose_service_env(service, env, multi_service=multi_service, service_name=name)
             service["ports"] = process_service_ports(
                 service,

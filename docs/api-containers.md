@@ -44,7 +44,7 @@
 
 **详情查询**：`GET /api/v1/containers/<id>`、`GET /api/v1/containers/project/<id>`、`GET /api/v1/images/detail/<ref>` 支持 `?verbose=true`，返回完整 `environment` / Docker `attrs`；默认仅返回 `environment_keys` 等摘要字段。
 
-**删除任务状态**：`destroy-status` 返回 `status`（`pending` / `running` / `success` / `failed` / `not_found`）及时间戳字段；若请求带 `delete_image=true`，任务状态还可含 `delete_image` / `image_deleted` / `image_id` / `image_delete_error`。仅当镜像不再被其他受管容器引用时才会删除。
+**删除任务状态**：`destroy-status` 返回 `status`（`pending` / `running` / `success` / `failed` / `not_found`）及时间戳字段；若请求带 `delete_image=true`，任务状态还可含 `delete_image` / `image_deleted` / `image_id` / `image_delete_error`。仅当镜像不再被其他受管容器引用时才会删除；复用开启时慎用 `delete_image`。
 
 ## 容器日志
 

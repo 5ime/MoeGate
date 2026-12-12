@@ -182,7 +182,6 @@ class AppConfig:
     CONTAINER_CPU_LIMIT: Optional[float] = _get_float_env_optional("CONTAINER_CPU_LIMIT")
     CONTAINER_CPU_SHARES: Optional[int] = _get_int_env_optional("CONTAINER_CPU_SHARES")
     IMAGE_SOURCE: Optional[str] = os.getenv("IMAGE_SOURCE")
-    # 同名 tag 已存在时是否跳过重建；关闭后每次强制 build，便于停用时 delete_image 清掉本实例镜像
     ALLOW_BUILD_IMAGE_REUSE: bool = _get_bool_env("ALLOW_BUILD_IMAGE_REUSE", True)
     WEBUI_API_BASE: Optional[str] = os.getenv("WEBUI_API_BASE")
     WEBUI_POLL_INTERVAL_SEC: int = _get_int_env("WEBUI_POLL_INTERVAL_SEC", 30)

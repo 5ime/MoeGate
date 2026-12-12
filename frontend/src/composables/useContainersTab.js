@@ -296,7 +296,7 @@ export function useContainersTab({ containers }) {
       },
       true,
       {
-        checkboxLabel: '同时删除本地镜像（可省磁盘，下次启动需重新拉取）',
+        checkboxLabel: '同时删除本地镜像（复用开启时慎用）',
         checkboxDefault: readDeleteImagePref(),
       },
     );
@@ -361,7 +361,7 @@ export function useContainersTab({ containers }) {
       },
       true,
       {
-        checkboxLabel: '同时删除本地镜像（可省磁盘，下次启动需重新拉取）',
+        checkboxLabel: '同时删除本地镜像（复用开启时慎用）',
         checkboxDefault: readDeleteImagePref(),
       },
     );

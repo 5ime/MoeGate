@@ -552,6 +552,56 @@ def test_pull_timeout_is_configurable(monkeypatch):
     assert image_workflow._pull_timeout_seconds() == float(image_workflow._DEFAULT_PULL_TIMEOUT)
 
 
+def test_build_reuses_existing_tag_when_enabled(monkeypatch, tmp_path):
+    from unittest.mock import MagicMock
+
+    from services.container import image_workflow
+
+    dockerfile_dir = tmp_path / "chal"
+    dockerfile_dir.mkdir()
+    (dockerfile_dir / "Dockerfile").write_text("FROM alpine\n", encoding="utf-8")
+
+    existing = MagicMock()
+    existing.id = "sha256:reuse"
+    existing.tags = ["chal:latest"]
+
+    client = MagicMock()
+    client.images.get.return_value = existing
+    monkeypatch.setattr(image_workflow, "ensure_client", lambda: client)
+    monkeypatch.setattr(image_workflow, "register_managed_image", lambda *a, **k: None)
+    monkeypatch.setattr(image_workflow.default_config, "ALLOW_BUILD_IMAGE_REUSE", True)
+
+    image = image_workflow.build_or_get_image(str(dockerfile_dir), "chal:latest")
+    assert image is existing
+    client.images.build.assert_not_called()
+
+
+def test_build_force_rebuilds_when_reuse_disabled(monkeypatch, tmp_path):
+    from unittest.mock import MagicMock
+
+    from services.container import image_workflow
+
+    dockerfile_dir = tmp_path / "chal"
+    dockerfile_dir.mkdir()
+    (dockerfile_dir / "Dockerfile").write_text("FROM alpine\n", encoding="utf-8")
+
+    built = MagicMock()
+    built.id = "sha256:new"
+    built.tags = ["chal:latest"]
+
+    client = MagicMock()
+    client.images.build.return_value = (built, [])
+    monkeypatch.setattr(image_workflow, "ensure_client", lambda: client)
+    monkeypatch.setattr(image_workflow, "register_managed_image", lambda *a, **k: None)
+    monkeypatch.setattr(image_workflow.default_config, "ALLOW_BUILD_IMAGE_REUSE", False)
+    monkeypatch.setattr(image_workflow.default_config, "DISABLE_DOCKER_CREDENTIALS", False)
+
+    image = image_workflow.build_or_get_image(str(dockerfile_dir), "chal:latest")
+    assert image is built
+    client.images.build.assert_called_once()
+    client.images.get.assert_not_called()
+
+
 def test_pull_times_out_instead_of_hanging(monkeypatch):
     """仓库不可达时同步拉取必须抛错，而不是挂到调用方 HTTP 超时。"""
     import threading

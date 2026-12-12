@@ -100,6 +100,7 @@ def _find_compose_project_containers(compose_project_id: str):
                 f"moegate.compose_project_id={compose_project_id}",
             ]
         },
+        ignore_removed=True,
     )
     if identity.scope_active():
         # 项目级操作必须整项目归属同一人；混入别人的容器就整体拒绝

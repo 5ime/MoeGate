@@ -151,8 +151,11 @@ def list_containers() -> Dict[str, Any]:
     if not client:
         return {"total": 0, "containers": []}
 
-    managed_containers = client.containers.list(all=True, filters={"label": "moegate.managed=true"})
-    # 未启用身份时 scoped=False，全部可见
+    managed_containers = client.containers.list(
+        all=True,
+        filters={"label": "moegate.managed=true"},
+        ignore_removed=True,
+    )
     scoped = identity.scope_active()
     containers = [item for item in managed_containers if _visible(item)] if scoped else managed_containers
 
@@ -235,6 +238,7 @@ def get_compose_project_detail(compose_project_id: str, *, verbose: bool = False
                 f"moegate.compose_project_id={compose_project_id}",
             ]
         },
+        ignore_removed=True,
     )
     if not containers:
         raise ContainerNotFoundError(compose_project_id)

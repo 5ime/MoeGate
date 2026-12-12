@@ -13,6 +13,7 @@ def _auth_headers():
 def test_get_image_source_setting(monkeypatch):
     monkeypatch.setattr(config, "API_KEY", "unit-test-key")
     monkeypatch.setattr(config, "IMAGE_SOURCE", "mirror.example.com/cache")
+    monkeypatch.setattr(config, "ALLOW_BUILD_IMAGE_REUSE", False)
 
     client = _create_client()
     response = client.get("/api/v1/settings/image-source", headers=_auth_headers())
@@ -21,16 +22,18 @@ def test_get_image_source_setting(monkeypatch):
     payload = response.get_json()
     assert payload["code"] == 200
     assert payload["data"]["image_source"] == "mirror.example.com/cache"
+    assert payload["data"]["allow_build_image_reuse"] is False
 
 
 def test_update_image_source_setting(monkeypatch):
     monkeypatch.setattr(config, "API_KEY", "unit-test-key")
     monkeypatch.setattr(config, "IMAGE_SOURCE", None)
+    monkeypatch.setattr(config, "ALLOW_BUILD_IMAGE_REUSE", True)
 
     client = _create_client()
     response = client.put(
         "/api/v1/settings/image-source",
-        json={"image_source": "mirror.local"},
+        json={"image_source": "mirror.local", "allow_build_image_reuse": False},
         headers=_auth_headers(),
     )
 
@@ -38,7 +41,9 @@ def test_update_image_source_setting(monkeypatch):
     payload = response.get_json()
     assert payload["code"] == 200
     assert payload["data"]["image_source"] == "mirror.local"
+    assert payload["data"]["allow_build_image_reuse"] is False
     assert config.IMAGE_SOURCE == "mirror.local"
+    assert config.ALLOW_BUILD_IMAGE_REUSE is False
 
 
 def test_update_image_source_setting_can_clear(monkeypatch):
@@ -59,6 +64,26 @@ def test_update_image_source_setting_can_clear(monkeypatch):
     assert config.IMAGE_SOURCE is None
 
 
+def test_update_image_source_reuse_only(monkeypatch):
+    monkeypatch.setattr(config, "API_KEY", "unit-test-key")
+    monkeypatch.setattr(config, "IMAGE_SOURCE", "mirror.local")
+    monkeypatch.setattr(config, "ALLOW_BUILD_IMAGE_REUSE", True)
+
+    client = _create_client()
+    response = client.put(
+        "/api/v1/settings/image-source",
+        json={"allow_build_image_reuse": False},
+        headers=_auth_headers(),
+    )
+
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert payload["data"]["image_source"] == "mirror.local"
+    assert payload["data"]["allow_build_image_reuse"] is False
+    assert config.IMAGE_SOURCE == "mirror.local"
+    assert config.ALLOW_BUILD_IMAGE_REUSE is False
+
+
 def test_update_image_source_setting_rejects_non_string(monkeypatch):
     monkeypatch.setattr(config, "API_KEY", "unit-test-key")
 
@@ -72,6 +97,20 @@ def test_update_image_source_setting_rejects_non_string(monkeypatch):
     assert response.status_code == 400
     payload = response.get_json()
     assert payload["code"] == 400
+
+
+def test_update_image_source_rejects_empty_body(monkeypatch):
+    monkeypatch.setattr(config, "API_KEY", "unit-test-key")
+
+    client = _create_client()
+    response = client.put(
+        "/api/v1/settings/image-source",
+        json={},
+        headers=_auth_headers(),
+    )
+
+    assert response.status_code == 400
+    assert "没有可更新的字段" in response.get_json()["msg"]
 
 
 def test_get_container_defaults_setting(monkeypatch):
