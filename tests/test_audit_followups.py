@@ -185,7 +185,7 @@ def test_resolve_renew_count_holds_lock_across_disk_read():
     import threading
     from unittest.mock import MagicMock
 
-    from utils.container_manager import ContainerManager, RENEW_COUNT_LABEL
+    from utils.container_manager import RENEW_COUNT_LABEL, ContainerManager
 
     manager = ContainerManager()
     container = MagicMock()

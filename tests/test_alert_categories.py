@@ -51,8 +51,8 @@ def test_apply_update_rejects_non_list_categories(monkeypatch):
 
 
 def test_apply_update_persists_categories(monkeypatch):
-    from config import config
     import services.runtime_store as runtime_store
+    from config import config
 
     monkeypatch.setattr(config, "ALERT_WEBHOOK_URL", "https://hooks.example.com/robot")
     monkeypatch.setattr(config, "ALERT_WEBHOOK_TIMEOUT", 5)
