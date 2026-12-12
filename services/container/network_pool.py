@@ -32,6 +32,15 @@ def is_network_pool_overlap_error(exc: Exception) -> bool:
     return "pool overlaps with other one on this address space" in message
 
 
+def is_network_already_exists_error(exc: Exception) -> bool:
+    message = extract_docker_error_message(exc).lower()
+    return (
+        "already exists" in message
+        or "name already in use" in message
+        or "is already using" in message
+    )
+
+
 def network_attrs(network) -> Dict[str, Any]:
     attrs = getattr(network, "attrs", None) or {}
     if not attrs and hasattr(network, "reload"):
@@ -311,6 +320,10 @@ def create_compose_network(
             )
             return None
         except docker.errors.APIError as exc:
+            # 并发 ensure：另一请求抢先建好同名网络，视为成功
+            if is_network_already_exists_error(exc):
+                logger.info("Compose 网络已存在，复用: %s", resolved_name)
+                return None
             raise NetworkProvisionError(f"创建 Compose 网络失败: {extract_docker_error_message(exc)}")
 
     overlap_candidates: set = set()
@@ -337,6 +350,10 @@ def create_compose_network(
             )
             return subnet
         except docker.errors.APIError as exc:
+            if is_network_already_exists_error(exc):
+                logger.info("Compose 受管网络已存在，复用: %s", resolved_name)
+                return None
+
             if is_network_pool_overlap_error(exc):
                 overlap_candidates.add(str(subnet))
                 logger.warning(

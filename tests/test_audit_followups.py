@@ -140,3 +140,80 @@ def test_cleanup_existing_container_swallows_api_error():
     client.containers.get.return_value = existing
 
     cleanup_existing_container(client, "demo")  # 不应抛出
+
+
+def test_compose_network_already_exists_is_reused(monkeypatch):
+    """并发 ensure 时后到者撞到 already exists 应视为成功复用。"""
+    from unittest.mock import MagicMock
+
+    import docker
+
+    from services.container import network_pool
+
+    client = MagicMock()
+    client.networks.list.side_effect = [
+        [],  # occupied list
+        [],  # name lookup before create
+    ]
+    monkeypatch.setattr(network_pool, "list_occupied_subnets", lambda *_a, **_k: [])
+    monkeypatch.setattr(
+        network_pool,
+        "find_available_compose_subnet",
+        lambda *_a, **_k: __import__("ipaddress").ip_network("172.30.1.0/24"),
+    )
+
+    def _raise_exists(*_a, **_k):
+        raise docker.errors.APIError("network with name proj_web already exists")
+
+    monkeypatch.setattr(
+        network_pool,
+        "docker_call",
+        lambda fn, **_kwargs: _raise_exists(),
+    )
+
+    mapping, created = network_pool.ensure_compose_networks(
+        client,
+        {"networks": {"web": {"driver": "bridge"}}},
+        "proj",
+    )
+    assert mapping == {"web": "proj_web"}
+    assert created == ["proj_web"]
+
+
+def test_resolve_renew_count_holds_lock_across_disk_read():
+    """读盘期间必须继续持有 lifecycle 锁，避免 renew 与 resolve 交错写坏计数。"""
+    import threading
+    from unittest.mock import MagicMock
+
+    from utils.container_manager import ContainerManager, RENEW_COUNT_LABEL
+
+    manager = ContainerManager()
+    container = MagicMock()
+    container.id = "c-renew"
+    container.attrs = {"Config": {"Labels": {RENEW_COUNT_LABEL: "1"}}}
+
+    entered = threading.Event()
+    release_read = threading.Event()
+
+    def slow_persisted(_cid):
+        entered.set()
+        assert release_read.wait(timeout=2)
+        return {"renew_count": 1}
+
+    manager._read_persisted_lifecycle = slow_persisted  # type: ignore[method-assign]
+
+    result = []
+
+    def resolve():
+        result.append(manager._resolve_renew_count(container))
+
+    thread = threading.Thread(target=resolve)
+    thread.start()
+    assert entered.wait(timeout=2)
+    # resolve 仍在读盘：其他线程不该拿得到 lifecycle 锁
+    assert manager._lifecycle_lock.acquire(blocking=False) is False
+    release_read.set()
+    thread.join(timeout=5)
+    assert result == [1]
+    assert manager._lifecycle_lock.acquire(timeout=1)
+    manager._lifecycle_lock.release()

@@ -7,6 +7,7 @@ from typing import Dict, List, Optional, Tuple
 from config import config
 from config.settings import parse_ip_networks
 from services import runtime_store
+from utils.ops_settings import _parse_bool
 from utils.runtime_config import (
     validate_runtime_compose_subnet,
     validate_runtime_max_containers,
@@ -14,17 +15,42 @@ from utils.runtime_config import (
 )
 
 
-def build_image_source_setting_data(*, image_source: Optional[str] = None) -> Dict[str, object]:
+def build_image_source_setting_data(
+    *,
+    image_source: Optional[str] = None,
+    allow_build_image_reuse: Optional[bool] = None,
+) -> Dict[str, object]:
     return {
         "image_source": image_source if image_source is not None else (config.IMAGE_SOURCE or ""),
+        "allow_build_image_reuse": (
+            bool(getattr(config, "ALLOW_BUILD_IMAGE_REUSE", True))
+            if allow_build_image_reuse is None
+            else bool(allow_build_image_reuse)
+        ),
     }
 
 
-def parse_image_source_update(body: Dict[str, object]) -> Tuple[Optional[str], Optional[str]]:
-    image_source_raw = body.get("image_source")
-    if not isinstance(image_source_raw, str):
-        return "字段 image_source 必须为字符串", None
-    return None, image_source_raw.strip()
+def parse_image_source_update(body: Dict[str, object]) -> Tuple[Optional[str], Optional[Dict[str, object]]]:
+    if not isinstance(body, dict) or not body:
+        return "没有可更新的字段", None
+
+    values: Dict[str, object] = {}
+
+    if "image_source" in body:
+        image_source_raw = body.get("image_source")
+        if not isinstance(image_source_raw, str):
+            return "字段 image_source 必须为字符串", None
+        values["image_source"] = image_source_raw.strip()
+
+    if "allow_build_image_reuse" in body:
+        err, value = _parse_bool(body.get("allow_build_image_reuse"), field="allow_build_image_reuse")
+        if err:
+            return err, None
+        values["allow_build_image_reuse"] = value
+
+    if not values:
+        return "没有可更新的字段", None
+    return None, values
 
 
 def build_webui_settings_data(
@@ -127,9 +153,12 @@ def parse_container_defaults_update(
 
 
 def apply_container_defaults_update(values: Dict[str, object]) -> None:
-    for key, field_name in _CONTAINER_DEFAULT_FIELDS.items():
-        if key in values:
-            runtime_store.set(field_name, values[key])
+    updates = {
+        field_name: values[key]
+        for key, field_name in _CONTAINER_DEFAULT_FIELDS.items()
+        if key in values
+    }
+    runtime_store.set_many(updates)
 
 
 def build_networking_settings_data(
@@ -209,12 +238,15 @@ def parse_webui_settings_update(body: Dict[str, object]) -> Tuple[Optional[str],
 
 
 def apply_webui_settings_update(values: Dict[str, object]) -> None:
-    runtime_store.set("WEBUI_API_BASE", values["api_base"] or None)
-    runtime_store.set("WEBUI_POLL_INTERVAL_SEC", int(values["poll_interval_sec"]))
+    updates: Dict[str, object] = {
+        "WEBUI_API_BASE": values["api_base"] or None,
+        "WEBUI_POLL_INTERVAL_SEC": int(values["poll_interval_sec"]),
+    }
     if "max_containers" in values:
-        runtime_store.set("MAX_CONTAINERS", int(values["max_containers"]))
+        updates["MAX_CONTAINERS"] = int(values["max_containers"])
     if "max_renew_times" in values:
-        runtime_store.set("MAX_RENEW_TIMES", int(values["max_renew_times"]))
+        updates["MAX_RENEW_TIMES"] = int(values["max_renew_times"])
+    runtime_store.set_many(updates)
 
 
 def parse_networking_settings_update(body: Dict[str, object]) -> Tuple[Optional[str], Optional[Dict[str, object]]]:
@@ -240,8 +272,10 @@ def parse_networking_settings_update(body: Dict[str, object]) -> Tuple[Optional[
 
 
 def apply_networking_settings_update(values: Dict[str, object]) -> None:
-    runtime_store.set("COMPOSE_MANAGED_SUBNET_POOL", str(values["compose_managed_subnet_pool"]))
-    runtime_store.set("COMPOSE_MANAGED_SUBNET_PREFIX", int(values["compose_managed_subnet_prefix"]))
+    runtime_store.set_many({
+        "COMPOSE_MANAGED_SUBNET_POOL": str(values["compose_managed_subnet_pool"]),
+        "COMPOSE_MANAGED_SUBNET_PREFIX": int(values["compose_managed_subnet_prefix"]),
+    })
 
 
 def parse_access_control_update(

@@ -101,3 +101,44 @@ def test_api_allowed_ips_runtime_field(runtime_base_dir, monkeypatch):
     settings_path = runtime_base_dir / ".moegate" / "runtime_settings.json"
     payload = json.loads(settings_path.read_text(encoding="utf-8"))
     assert payload["API_ALLOWED_IPS"] == ["127.0.0.1", "10.0.0.0/8"]
+
+
+def test_set_many_is_atomic_against_concurrent_sets(runtime_base_dir, monkeypatch):
+    """并发改不同字段时，后写不能用旧快照盖掉先写。"""
+    import threading
+
+    monkeypatch.setattr(config, "RUNTIME_STORE_PERSIST", True)
+    runtime_store._backend = None
+    runtime_store.reset_session()
+
+    barrier = threading.Barrier(2)
+    errors = []
+
+    def writer_a():
+        try:
+            barrier.wait(timeout=5)
+            runtime_store.set_many({"MAX_CONTAINERS": 42})
+        except Exception as exc:  # pragma: no cover
+            errors.append(exc)
+
+    def writer_b():
+        try:
+            barrier.wait(timeout=5)
+            runtime_store.set_many({"WEBUI_POLL_INTERVAL_SEC": 99})
+        except Exception as exc:  # pragma: no cover
+            errors.append(exc)
+
+    threads = [threading.Thread(target=writer_a), threading.Thread(target=writer_b)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+
+    assert errors == []
+    assert runtime_store.get("MAX_CONTAINERS") == 42
+    assert runtime_store.get("WEBUI_POLL_INTERVAL_SEC") == 99
+    payload = json.loads(
+        (runtime_base_dir / ".moegate" / "runtime_settings.json").read_text(encoding="utf-8")
+    )
+    assert payload["MAX_CONTAINERS"] == 42
+    assert payload["WEBUI_POLL_INTERVAL_SEC"] == 99

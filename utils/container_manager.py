@@ -149,6 +149,12 @@ class ContainerManager:
         return value
 
     @classmethod
+    def invalidate_managed_count_cache(cls) -> None:
+        """创建/销毁后立刻失效缓存，避免跨请求用陈旧 Docker 计数做配额判定。"""
+        with cls._managed_count_lock:
+            cls._managed_count_cache = {"at": 0.0, "value": 0}
+
+    @classmethod
     def _fallback_managed_count(cls, reason: str) -> int:
         """查询失败时用上次的结果兜底；从未成功过则返回 -1（未知）。"""
         with cls._managed_count_lock:
@@ -237,12 +243,14 @@ class ContainerManager:
         self._release_shared_quota_reservation()
         with self._containers_lock:
             self._pending_count = max(0, self._pending_count - slots)
+        self.invalidate_managed_count_cache()
 
     def consume_reservation(self, slots: int = 1):
         slots = max(1, int(slots))
         self._release_shared_quota_reservation()
         with self._containers_lock:
             self._pending_count = max(0, self._pending_count - slots)
+        self.invalidate_managed_count_cache()
 
     def add_container(self, container_id: str, container: Container, *, consume_reservation: bool = True):
         """缓存容器对象；创建流程成功时可消费一个预留名额。"""
@@ -250,6 +258,7 @@ class ContainerManager:
             self._containers[container_id] = container
             if consume_reservation and self._pending_count > 0:
                 self._pending_count -= 1
+        self.invalidate_managed_count_cache()
 
     def get_container(self, container_id: str) -> Optional[Container]:
         """获取容器对象（不存在则返回 None）。"""
@@ -259,7 +268,10 @@ class ContainerManager:
     def remove_container(self, container_id: str) -> Optional[Container]:
         """移除并返回容器对象（不存在则返回 None）。"""
         with self._containers_lock:
-            return self._containers.pop(container_id, None)
+            removed = self._containers.pop(container_id, None)
+        if removed is not None:
+            self.invalidate_managed_count_cache()
+        return removed
 
     def get_all_containers(self) -> Dict[str, Container]:
         """获取容器字典副本（不含预留占位）。"""
@@ -350,19 +362,19 @@ class ContainerManager:
 
     def _resolve_renew_count(self, container: Container) -> int:
         container_id = container.id
+        # 读盘与写回必须在同一把锁内：否则 renew 刚把计数抬高，
+        # 另一线程可能用旧的 lifecycle.json 把 _counts 盖回去。
         with self._lifecycle_lock:
             if container_id in self._counts:
                 return self._counts[container_id]
 
-        persisted = self._read_persisted_lifecycle(container_id) or {}
-        if "renew_count" in persisted:
-            renew_count = max(0, int(persisted["renew_count"]))
-        else:
-            renew_count = self._read_renew_count_from_labels(container)
-
-        with self._lifecycle_lock:
+            persisted = self._read_persisted_lifecycle(container_id) or {}
+            if "renew_count" in persisted:
+                renew_count = max(0, int(persisted["renew_count"]))
+            else:
+                renew_count = self._read_renew_count_from_labels(container)
             self._counts[container_id] = renew_count
-        return renew_count
+            return renew_count
 
     def _persist_lifecycle_metadata(self, container_id: str, labels: Dict[str, str]) -> None:
         expires_at = None

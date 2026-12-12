@@ -292,7 +292,12 @@ def test_shared_quota_store_reserve_and_release(tmp_path, monkeypatch):
     second = store.try_reserve(slots=2, max_containers=3, managed_count=1)
     assert second is None
     store.release(first)
-    third = store.try_reserve(slots=1, max_containers=3, managed_count=1)
+    # release 后抬高 managed_floor：对端仍读到旧 managed_count=1 时不能再挤进去
+    assert store.try_reserve(slots=1, max_containers=3, managed_count=1) is None
+    # Docker 计数已追上（1+2=3）时 floor 不造成双重扣减，但仍满额
+    assert store.try_reserve(slots=1, max_containers=3, managed_count=3) is None
+    # 有空位时可以继续预留
+    third = store.try_reserve(slots=1, max_containers=4, managed_count=3)
     assert third
 
 

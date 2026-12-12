@@ -9,6 +9,8 @@ import threading
 from abc import ABC, abstractmethod
 from typing import Any, Dict, FrozenSet, Optional
 
+from utils.file_lock import exclusive_file_lock
+
 logger = logging.getLogger(__name__)
 
 
@@ -44,60 +46,70 @@ class FileRuntimeBackend(RuntimeStoreBackend):
 
     def __init__(self, path: str, allowed_fields: FrozenSet[str]):
         self._path = path
+        self._lock_path = f"{path}.lock"
         self._allowed_fields = allowed_fields
         self._lock = threading.Lock()
         self._last_mtime: Optional[float] = None
 
+    def _read_unlocked(self) -> Dict[str, Any]:
+        if not os.path.isfile(self._path):
+            self._last_mtime = None
+            return {}
+        try:
+            mtime = os.path.getmtime(self._path)
+            with open(self._path, "r", encoding="utf-8") as handle:
+                raw = json.load(handle)
+            self._last_mtime = mtime
+        except Exception as exc:
+            logger.warning("加载 runtime_settings.json 失败: %s", exc)
+            self._last_mtime = None
+            return {}
+
+        if not isinstance(raw, dict):
+            return {}
+
+        values: Dict[str, Any] = {}
+        for name in self._allowed_fields:
+            if name in raw:
+                values[name] = raw[name]
+        return values
+
+    def _write_unlocked(self, values: Dict[str, Any]) -> None:
+        payload = {name: values[name] for name in self._allowed_fields if name in values}
+        os.makedirs(os.path.dirname(self._path), exist_ok=True)
+        tmp_path = f"{self._path}.{os.getpid()}.tmp"
+        with open(tmp_path, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+        os.replace(tmp_path, self._path)
+        try:
+            self._last_mtime = os.path.getmtime(self._path)
+        except OSError:
+            self._last_mtime = None
+
     def load(self) -> Dict[str, Any]:
         with self._lock:
-            if not os.path.isfile(self._path):
-                self._last_mtime = None
-                return {}
-            try:
-                mtime = os.path.getmtime(self._path)
-                with open(self._path, "r", encoding="utf-8") as handle:
-                    raw = json.load(handle)
-                self._last_mtime = mtime
-            except Exception as exc:
-                logger.warning("加载 runtime_settings.json 失败: %s", exc)
-                self._last_mtime = None
-                return {}
-
-            if not isinstance(raw, dict):
-                return {}
-
-            values: Dict[str, Any] = {}
-            for name in self._allowed_fields:
-                if name in raw:
-                    values[name] = raw[name]
-            return values
+            with exclusive_file_lock(self._lock_path):
+                return self._read_unlocked()
 
     def reload_if_changed(self) -> Dict[str, Any]:
         with self._lock:
-            if not os.path.isfile(self._path):
-                self._last_mtime = None
-                return {}
-            try:
-                mtime = os.path.getmtime(self._path)
-            except OSError:
-                return {}
-            if self._last_mtime is not None and mtime <= self._last_mtime:
-                return {}
-        return self.load()
+            with exclusive_file_lock(self._lock_path):
+                if not os.path.isfile(self._path):
+                    self._last_mtime = None
+                    return {}
+                try:
+                    mtime = os.path.getmtime(self._path)
+                except OSError:
+                    return {}
+                if self._last_mtime is not None and mtime <= self._last_mtime:
+                    return {}
+                return self._read_unlocked()
 
     def save(self, values: Dict[str, Any]) -> None:
-        payload = {name: values[name] for name in self._allowed_fields if name in values}
         with self._lock:
-            os.makedirs(os.path.dirname(self._path), exist_ok=True)
-            tmp_path = f"{self._path}.tmp"
-            with open(tmp_path, "w", encoding="utf-8") as handle:
-                json.dump(payload, handle, ensure_ascii=False, indent=2)
-                handle.write("\n")
-            os.replace(tmp_path, self._path)
-            try:
-                self._last_mtime = os.path.getmtime(self._path)
-            except OSError:
-                self._last_mtime = None
+            with exclusive_file_lock(self._lock_path):
+                self._write_unlocked(values)
 
 
 def create_runtime_backend(

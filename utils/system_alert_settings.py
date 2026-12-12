@@ -27,6 +27,7 @@ def apply_alert_webhook_update(body: Dict[str, object]) -> Tuple[Optional[str], 
     webhook_url = (config.ALERT_WEBHOOK_URL or "").strip()
     timeout_sec = None
     enabled_categories = _current_enabled_categories()
+    updates: Dict[str, object] = {}
 
     if "webhook_url" in body:
         webhook_url_raw = body.get("webhook_url")
@@ -39,7 +40,7 @@ def apply_alert_webhook_update(body: Dict[str, object]) -> Tuple[Optional[str], 
             if not ok:
                 return reason, None
 
-        runtime_store.set("ALERT_WEBHOOK_URL", webhook_url or None)
+        updates["ALERT_WEBHOOK_URL"] = webhook_url or None
 
     webhook_timeout_raw = body.get("webhook_timeout", None)
     if webhook_timeout_raw is not None:
@@ -49,7 +50,7 @@ def apply_alert_webhook_update(body: Dict[str, object]) -> Tuple[Optional[str], 
             return "字段 webhook_timeout 必须为正整数", None
         if timeout_sec <= 0:
             return "字段 webhook_timeout 必须为正整数", None
-        runtime_store.set("ALERT_WEBHOOK_TIMEOUT", timeout_sec)
+        updates["ALERT_WEBHOOK_TIMEOUT"] = timeout_sec
 
     if "enabled_categories" in body:
         raw_categories = body.get("enabled_categories")
@@ -59,7 +60,9 @@ def apply_alert_webhook_update(body: Dict[str, object]) -> Tuple[Optional[str], 
             if not isinstance(item, str):
                 return "字段 enabled_categories 元素必须为字符串", None
         enabled_categories = normalize_enabled_categories(raw_categories)
-        runtime_store.set("ALERT_ENABLED_CATEGORIES", enabled_categories)
+        updates["ALERT_ENABLED_CATEGORIES"] = enabled_categories
+
+    runtime_store.set_many(updates)
 
     return None, {
         "webhook_url": webhook_url,

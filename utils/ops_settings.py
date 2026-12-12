@@ -121,9 +121,8 @@ def apply_traffic_capture_update(values: Dict[str, object]) -> None:
         "rotate_mb": "TRAFFIC_CAPTURE_ROTATE_MB",
         "max_files": "TRAFFIC_CAPTURE_MAX_FILES",
     }
-    for key, field_name in mapping.items():
-        if key in values:
-            runtime_store.set(field_name, values[key])
+    updates = {field_name: values[key] for key, field_name in mapping.items() if key in values}
+    runtime_store.set_many(updates)
 
 
 def build_compose_policy_settings_data() -> Dict[str, object]:
@@ -162,10 +161,12 @@ def parse_compose_policy_update(
 
 
 def apply_compose_policy_update(values: Dict[str, object]) -> None:
+    updates: Dict[str, object] = {}
     if "policy" in values:
-        runtime_store.set("COMPOSE_POLICY", str(values["policy"]))
+        updates["COMPOSE_POLICY"] = str(values["policy"])
     if "unsupported" in values:
-        runtime_store.set("COMPOSE_UNSUPPORTED", str(values["unsupported"]))
+        updates["COMPOSE_UNSUPPORTED"] = str(values["unsupported"])
+    runtime_store.set_many(updates)
 
 
 def build_security_limits_settings_data() -> Dict[str, object]:
@@ -214,9 +215,11 @@ def parse_security_limits_update(
 
 
 def apply_security_limits_update(values: Dict[str, object]) -> None:
+    updates: Dict[str, object] = {}
     if "rate_limit_per_min" in values:
-        runtime_store.set("RATE_LIMIT_PER_MIN", int(values["rate_limit_per_min"]))
+        updates["RATE_LIMIT_PER_MIN"] = int(values["rate_limit_per_min"])
     if "auth_failure_limit_per_min" in values:
-        runtime_store.set("AUTH_FAILURE_LIMIT_PER_MIN", int(values["auth_failure_limit_per_min"]))
+        updates["AUTH_FAILURE_LIMIT_PER_MIN"] = int(values["auth_failure_limit_per_min"])
     if "session_ttl_sec" in values:
-        runtime_store.set("API_SESSION_TTL_SEC", int(values["session_ttl_sec"]))
+        updates["API_SESSION_TTL_SEC"] = int(values["session_ttl_sec"])
+    runtime_store.set_many(updates)

@@ -84,46 +84,14 @@ def test_shared_quota_reservation_is_released_on_consume(tmp_path, monkeypatch):
 
     manager = ContainerManager()
     assert manager.check_and_reserve(2, slots=1)
-    assert store._pending_slots(store._load()) == 1
+    reservations, _floor = store._load_state()
+    assert store._pending_slots(reservations) == 1
 
     manager.consume_reservation(slots=1)
-    assert store._pending_slots(store._load()) == 0
-
-
-def test_register_container_keeps_reservation_for_caller_to_consume(manager, monkeypatch):
-    """登记容器不消耗名额，避免单容器路径与 compose 路径重复扣减。"""
-    monkeypatch.setattr(manager, "_lifecycle_store", MagicMock())
-    container = MagicMock()
-    container.id = "c1"
-    container.name = "c1"
-    container.attrs = {"Config": {"Labels": {}}}
-
-    assert manager.check_and_reserve(100, slots=1)
-    manager.register_container(container, 60)
-
-    # 容器已登记，名额仍由创建入口持有
-    assert manager.get_active_count() == 1
-    assert manager.get_usage_count() == 2
-
-    manager.consume_reservation(slots=1)
-    assert manager.get_usage_count() == 1
-
-
-def test_shared_quota_reservation_is_released_on_consume(tmp_path, monkeypatch):
-    """创建成功后必须释放跨进程预留，否则名额会一直占到 TTL 过期。"""
-    import utils.quota_store as quota_store
-
-    store = quota_store.SharedQuotaStore(str(tmp_path))
-    monkeypatch.setattr(quota_store, "get_shared_quota_store", lambda *_a, **_kw: store)
-    monkeypatch.setattr(config, "ENABLE_SHARED_QUOTA", True)
-    monkeypatch.setattr(ContainerManager, "_docker_managed_count", staticmethod(lambda: 0))
-
-    manager = ContainerManager()
-    assert manager.check_and_reserve(2, slots=1)
-    assert store._pending_slots(store._load()) == 1
-
-    manager.consume_reservation(slots=1)
-    assert store._pending_slots(store._load()) == 0
+    reservations, floor = store._load_state()
+    assert store._pending_slots(reservations) == 0
+    # 消费后抬高 floor，堵住对端读到陈旧 managed_count 的窗口
+    assert store._active_floor(floor) >= 1
 
 
 def test_register_container_keeps_reservation_for_caller_to_consume(manager, monkeypatch):
@@ -202,6 +170,38 @@ def test_renew_supersedes_previous_expiry(manager, monkeypatch):
 
     assert destroyed == []
     manager.cancel_all_timers()
+
+
+def test_image_registry_concurrent_register_keeps_both(tmp_path, monkeypatch):
+    """register 的 load-modify-save 必须在同一把锁内，否则并发会丢条目。"""
+    import utils.image_registry as image_registry
+
+    registry_file = tmp_path / "managed-images.json"
+    monkeypatch.setattr(image_registry, "_registry_file_path", lambda: str(registry_file))
+    image_registry._registry_cache = None
+
+    barrier = threading.Barrier(2)
+    errors = []
+
+    def register_one(image_id: str):
+        try:
+            barrier.wait(timeout=5)
+            image_registry.register_managed_image(image_id, source="test")
+        except Exception as exc:  # pragma: no cover
+            errors.append(exc)
+
+    threads = [
+        threading.Thread(target=register_one, args=("img-a",)),
+        threading.Thread(target=register_one, args=("img-b",)),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+
+    assert errors == []
+    records = image_registry.list_managed_image_records()
+    assert "img-a" in records and "img-b" in records
 
 
 def test_cancel_timer_prevents_destroy(manager, monkeypatch):

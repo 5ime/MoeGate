@@ -102,28 +102,33 @@ def apply_frp_settings_update(updates: Dict[str, object]) -> None:
     """将校验后的更新应用到运行态存储。"""
     if "enabled" in updates:
         _set_frp_enabled_runtime(bool(updates["enabled"]))
+
+    payload: Dict[str, object] = {}
     if "server_addr" in updates:
-        runtime_store.set("FRP_SERVER_ADDR", updates["server_addr"] or None)
+        payload["FRP_SERVER_ADDR"] = updates["server_addr"] or None
     if "server_port" in updates:
-        runtime_store.set("FRP_SERVER_PORT", int(updates["server_port"]))
+        payload["FRP_SERVER_PORT"] = int(updates["server_port"])
     if "vhost_http_port" in updates:
-        runtime_store.set(
-            "FRP_VHOST_HTTP_PORT",
-            int(updates["vhost_http_port"]) if updates["vhost_http_port"] is not None else None,
+        payload["FRP_VHOST_HTTP_PORT"] = (
+            int(updates["vhost_http_port"]) if updates["vhost_http_port"] is not None else None
         )
     if "admin_ip" in updates:
-        runtime_store.set("FRP_ADMIN_IP", updates["admin_ip"] or "127.0.0.1")
+        payload["FRP_ADMIN_IP"] = updates["admin_ip"] or "127.0.0.1"
     if "admin_port" in updates:
-        runtime_store.set("FRP_ADMIN_PORT", int(updates["admin_port"]))
+        payload["FRP_ADMIN_PORT"] = int(updates["admin_port"])
     if "admin_user" in updates:
-        runtime_store.set("FRP_ADMIN_USER", updates["admin_user"] or None)
+        payload["FRP_ADMIN_USER"] = updates["admin_user"] or None
     if "admin_password" in updates:
         password_value = updates["admin_password"]
         if not is_password_placeholder(password_value):
-            runtime_store.set("FRP_ADMIN_PASSWORD", password_value or None)
+            payload["FRP_ADMIN_PASSWORD"] = password_value or None
     if "use_domain" in updates:
-        runtime_store.set("FRP_USE_DOMAIN", bool(updates["use_domain"]))
+        payload["FRP_USE_DOMAIN"] = bool(updates["use_domain"])
     if "domain_suffix" in updates:
-        runtime_store.set("FRP_DOMAIN_SUFFIX", updates["domain_suffix"] or None)
+        payload["FRP_DOMAIN_SUFFIX"] = updates["domain_suffix"] or None
 
-    runtime_store.set("FRP_ADMIN_ADDR", f"http://{config.FRP_ADMIN_IP}:{config.FRP_ADMIN_PORT}")
+    # 派生 admin 地址时优先用本次 payload，避免先落盘再二次 set
+    admin_ip = payload.get("FRP_ADMIN_IP", getattr(config, "FRP_ADMIN_IP", "127.0.0.1"))
+    admin_port = payload.get("FRP_ADMIN_PORT", getattr(config, "FRP_ADMIN_PORT", 7400))
+    payload["FRP_ADMIN_ADDR"] = f"http://{admin_ip}:{admin_port}"
+    runtime_store.set_many(payload)

@@ -55,10 +55,12 @@ def update_image_source(body: Dict[str, object]) -> Tuple[Optional[str], Optiona
     if validation_error:
         return validation_error, None
 
+    updates = {}
     if "image_source" in values:
-        runtime_store.set("IMAGE_SOURCE", values["image_source"] or None)
+        updates["IMAGE_SOURCE"] = values["image_source"] or None
     if "allow_build_image_reuse" in values:
-        runtime_store.set("ALLOW_BUILD_IMAGE_REUSE", bool(values["allow_build_image_reuse"]))
+        updates["ALLOW_BUILD_IMAGE_REUSE"] = bool(values["allow_build_image_reuse"])
+    runtime_store.set_many(updates)
 
     data = build_image_source_setting_data(
         image_source=None if "image_source" not in values else str(values["image_source"] or ""),

@@ -256,20 +256,27 @@ def ensure_tap_image(client) -> str:
     if not context:
         raise RuntimeError(f"取证镜像 {image} 不存在，且未找到 deploy/tap/Dockerfile")
 
-    # 多个容器同时创建时只构建一次
-    now = time.time()
+    # 构建全程持锁 + 进锁后再查一次：并发创建不会双开 build 互相踩 tag
     with _STATE_LOCK:
-        if now - float(_STATE.get("build_at") or 0) < _BUILD_RETRY_WINDOW_SEC:
+        try:
+            client.images.get(image)
+            return image
+        except ImageNotFound:
+            pass
+
+        now = time.time()
+        last_build = float(_STATE.get("build_at") or 0)
+        if now - last_build < _BUILD_RETRY_WINDOW_SEC:
             try:
                 client.images.get(image)
                 return image
             except ImageNotFound:
                 pass
-        _STATE["build_at"] = now
 
-    logger.info("正在构建取证镜像 %s（context=%s）", image, context)
-    client.images.build(path=context, tag=image, rm=True)
-    return image
+        logger.info("正在构建取证镜像 %s（context=%s）", image, context)
+        _STATE["build_at"] = now
+        client.images.build(path=context, tag=image, rm=True)
+        return image
 
 
 def _wait_until_running(sidecar, timeout: float = 2.0) -> bool:
