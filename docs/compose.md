@@ -69,7 +69,7 @@ curl -s -X POST http://localhost:8080/api/v1/containers \
 
 MoeGate 通过 **Docker SDK 直接创建容器**（非 `docker compose` CLI），在保留受控网络、随机端口池、FRP 注册与 TTL 的前提下，支持以下字段。
 
-**路径解析**：`path` 目录内按 `docker-compose.yaml` → `docker-compose.yml` → `Dockerfile` 顺序选择配置文件（不递归子目录）。
+**路径解析**：`path` 目录内按 `docker-compose.yaml` → `docker-compose.yml` → `Dockerfile` 顺序选择配置文件（不递归子目录）。常见题库把 compose 放在题目的 `docker/` 下时，`path` 应指向该 `docker/` 目录。场景模板见 [examples/challenges](../examples/challenges)（单 Dockerfile、显式 `image:`、多 service 共享 FLAG）。
 
 | 字段 | 说明 |
 |------|------|

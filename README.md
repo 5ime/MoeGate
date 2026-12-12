@@ -89,6 +89,7 @@ tests/                  # pytest 后端测试
 docs/                   # 部署、API、架构与安全文档
 deploy/compose/         # Compose 叠加示例（Socket Proxy、FRP）
 deploy/tap/             # 流量取证 sidecar 镜像
+examples/challenges/    # 动态靶机场景模板（Dockerfile / 显式 image / 共享 FLAG）
 .github/workflows/      # CI 与发布流程
 pyproject.toml          # ruff / pytest / coverage 配置
 Makefile                # 常用开发命令

@@ -1,0 +1,9 @@
+version: "3"
+services:
+  web:
+    image: moegate-examples/compose-explicit-image:v1
+    build: ../
+    environment:
+      FLAG: "flag{TEST_Dynamic_FLAG}"
+    ports:
+      - "8080"

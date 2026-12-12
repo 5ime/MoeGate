@@ -1,0 +1,16 @@
+version: "3"
+services:
+  entry:
+    build: ../entry
+    ports:
+      - "8080"
+    networks:
+      - lab
+
+  flag:
+    build: ../flag
+    networks:
+      - lab
+
+networks:
+  lab:
