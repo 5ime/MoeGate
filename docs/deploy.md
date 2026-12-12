@@ -102,8 +102,7 @@ SSE 并发另有硬上限 `SSE_MAX_CONCURRENT_STREAMS`（默认 8），超出直
 | `WEBUI_BASIC_AUTH_USER` / `WEBUI_BASIC_AUTH_PASSWORD` | | 两者均配置时，WebUI 启用 Basic 认证 |
 | `SHUTDOWN_DESTROY_CONTAINERS` | | 进程退出时是否销毁受管容器（默认 `false`） |
 | `SSE_MAX_CONCURRENT_STREAMS` | | 同时允许的流式连接数（默认 `8`），超出返回 429 |
-| `ALERT_EVENT_NOTIFICATIONS` | | 异常/风险告警是否推送（靶机 unhealthy、磁盘阈值；默认 `true`） |
-| `ALERT_LIFECYCLE_NOTIFICATIONS` | | 容器创建/销毁是否推送（默认 `false`） |
+| `ALERT_ENABLED_CATEGORIES` | | 启用的告警类别（`container_health,system_resource[,container_lifecycle]`；未设置默认前两类，留空关闭） |
 | `ALERT_DISK_PERCENT` | | 磁盘占用告警阈值（默认 `85`，`0` 关闭巡检） |
 | `EXPIRE_RECONCILE_INTERVAL_SEC` | | 容器到期扫描间隔（默认 `60`） |
 | `MAX_RENEW_TIMES` | | 单容器最大续期次数（默认 `3`） |
@@ -114,6 +113,7 @@ SSE 并发另有硬上限 `SSE_MAX_CONCURRENT_STREAMS`（默认 8），超出直
 | `ENABLE_PUBLIC_METRICS` | | 注册 `/metrics` 端点（须配合 `METRICS_TOKEN`；生产模式启用时 token 必填） |
 | `METRICS_TOKEN` | 启用 `/metrics` 时 **是** | 抓取 `/metrics` 时须在请求头携带 `X-Metrics-Token`（不支持 query token；未配置 token 时返回 401） |
 | `IMAGE_SOURCE` | | 全局镜像前缀，拉取镜像时自动拼接 |
+| `ALLOW_BUILD_IMAGE_REUSE` | | Dockerfile/Compose build 时，同名 tag 已存在是否跳过重建（默认 `true`）；关闭后每次强制 build，便于停用时 `delete_image` 清掉本实例镜像 |
 | `IMAGE_PULL_TIMEOUT_SEC` | | 镜像自动拉取的总时长上限（默认 `300`）；仓库不可达时不再无限挂起 |
 | `MOEGATE_NODE_SECRET` | | 调用者身份签名密钥；留空则不按归属隔离（见 [identity.md](identity.md)） |
 | `MOEGATE_REQUIRE_IDENTITY` | | 拒绝未签名的 API Key 直调（默认 `true`；WebUI 会话始终按管理员放行） |
@@ -136,7 +136,7 @@ SSE 并发另有硬上限 `SSE_MAX_CONCURRENT_STREAMS`（默认 8），超出直
 | `COMPOSE_MANAGED_SUBNET_PREFIX` | | Compose 子网前缀长度（默认 `24`） |
 | `COMPOSE_POLICY` | | Compose 启动策略：`ctf`（默认）或 `strict` |
 | `COMPOSE_UNSUPPORTED` | | 永久不支持字段：`warn`（默认）或 `error` |
-| `ALERT_WEBHOOK_URL` / `ALERT_WEBHOOK_TIMEOUT` | | 告警 Webhook；配置后默认推送靶机异常与磁盘阈值，创建/销毁需另开 `ALERT_LIFECYCLE_NOTIFICATIONS`；也可用 `POST /api/v1/alerts/test` 手动验证 |
+| `ALERT_WEBHOOK_URL` / `ALERT_WEBHOOK_TIMEOUT` | | 告警 Webhook；类别由 `ALERT_ENABLED_CATEGORIES` 或设置页勾选；也可用 `POST /api/v1/alerts/test` 手动验证 |
 | `TRUST_PROXY_HEADERS` / `TRUSTED_PROXY_IPS` | | 反向代理真实 IP（生产启用前者时后者必填） |
 | `CORS_ALLOWED_ORIGINS` | | 浏览器跨域白名单（逗号分隔） |
 | `RATE_LIMIT_PER_MIN` / `AUTH_FAILURE_LIMIT_PER_MIN` | | IP 限流与认证失败封禁（默认 `60` / `10`） |

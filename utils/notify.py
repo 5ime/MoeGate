@@ -1,7 +1,4 @@
-"""业务事件通知：默认推异常/风险；创建销毁需 ALERT_LIFECYCLE_NOTIFICATIONS。
-
-请求线程只入队，HTTP 在后台发送；同类事件可按 key 冷却。
-"""
+"""业务事件通知：按告警类别过滤；请求线程只入队，HTTP 在后台发送。"""
 
 from __future__ import annotations
 
@@ -12,6 +9,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 from config import config
+from utils.alert_categories import category_for_event, normalize_enabled_categories
 from utils.alerts import send_alert_message
 
 logger = logging.getLogger(__name__)
@@ -26,14 +24,15 @@ _watch_lock = threading.Lock()
 _watch_started = False
 
 
-def _alerts_enabled() -> bool:
-    return bool(getattr(config, "ALERT_WEBHOOK_URL", None)) and bool(
-        getattr(config, "ALERT_EVENT_NOTIFICATIONS", True)
-    )
+def _webhook_ready() -> bool:
+    return bool(str(getattr(config, "ALERT_WEBHOOK_URL", None) or "").strip())
 
 
-def _lifecycle_enabled() -> bool:
-    return _alerts_enabled() and bool(getattr(config, "ALERT_LIFECYCLE_NOTIFICATIONS", False))
+def _category_enabled(category: Optional[str]) -> bool:
+    if not category:
+        return False
+    enabled = normalize_enabled_categories(getattr(config, "ALERT_ENABLED_CATEGORIES", None))
+    return category in enabled
 
 
 def _worker() -> None:
@@ -81,8 +80,10 @@ def notify(
     cooldown_seconds: int = 0,
     include_snapshot: bool = False,
 ) -> bool:
-    """异步投递通知；未配置 webhook / 开关关闭 / 队列满时返回 False。"""
-    if not _alerts_enabled():
+    """异步投递通知；未配置 webhook / 类别未启用 / 队列满时返回 False。"""
+    if not _webhook_ready():
+        return False
+    if not _category_enabled(category_for_event(event_type)):
         return False
     if not _passes_cooldown(cooldown_key or event_type, cooldown_seconds):
         return False
@@ -108,8 +109,6 @@ def notify(
 
 
 def notify_container_created(info: Dict[str, Any]) -> bool:
-    if not _lifecycle_enabled():
-        return False
     container_id = str((info or {}).get("container_id") or "").strip()
     if not container_id:
         return False
@@ -135,8 +134,6 @@ def notify_container_created(info: Dict[str, Any]) -> bool:
 
 
 def notify_container_destroyed(container_id: str, name: str = "", reason: str = "") -> bool:
-    if not _lifecycle_enabled():
-        return False
     cid = str(container_id or "").strip()
     if not cid:
         return False
@@ -161,11 +158,7 @@ def notify_container_unhealthy(
     exit_code: Optional[int] = None,
     owner: str = "",
 ) -> bool:
-    """靶机自身故障（healthcheck 失败 / 异常退出）。
-
-    在这之前，靶机崩了唯一的信号是"学生打不开，然后找老师"。reconcile 每轮都会
-    拿到容器状态，顺手把这条推到已有的告警链路，成本几乎为零。
-    """
+    """靶机自身故障（healthcheck 失败 / 异常退出）。"""
     cid = str(container_id or "").strip()
     if not cid:
         return False
@@ -198,25 +191,26 @@ def _disk_watch_loop(base_path: str, threshold: int, interval_seconds: int) -> N
 
     while True:
         try:
-            if not _alerts_enabled():
-                time.sleep(interval_seconds)
-                continue
-            usage = psutil.disk_usage(base_path)
-            if usage.percent >= threshold:
-                notify(
-                    "system.disk_high",
-                    {
-                        "message": f"磁盘占用 {usage.percent:.1f}%，已超过阈值 {threshold}%（{base_path}）",
-                    },
-                    title="磁盘空间告警",
-                    template="red",
-                    fields=[
-                        {"label": "占用", "value": f"{usage.percent:.1f}%"},
-                        {"label": "路径", "value": base_path},
-                    ],
-                    cooldown_key="system.disk_high",
-                    cooldown_seconds=3600,
-                )
+            if _webhook_ready() and _category_enabled("system_resource"):
+                usage = psutil.disk_usage(base_path)
+                if usage.percent >= threshold:
+                    notify(
+                        "system.disk_high",
+                        {
+                            "message": (
+                                f"磁盘占用 {usage.percent:.1f}%，"
+                                f"已超过阈值 {threshold}%（{base_path}）"
+                            ),
+                        },
+                        title="磁盘空间告警",
+                        template="red",
+                        fields=[
+                            {"label": "占用", "value": f"{usage.percent:.1f}%"},
+                            {"label": "路径", "value": base_path},
+                        ],
+                        cooldown_key="system.disk_high",
+                        cooldown_seconds=3600,
+                    )
         except Exception as exc:  # 磁盘探测失败不该终止守护线程
             logger.debug("磁盘告警巡检失败: %s", exc)
         time.sleep(interval_seconds)

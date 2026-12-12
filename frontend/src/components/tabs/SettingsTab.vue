@@ -29,10 +29,12 @@ const {
   webhookSet,
   webhookMasked,
   webhookTimeout,
+  alertCategorySummary,
   allowedIpCount,
   registryCount,
   updatedAtText,
   imageSource,
+  allowBuildImageReuse,
   networking,
   trafficStorageReady,
   statusError,
@@ -300,6 +302,7 @@ const ghostBtnClass = 'inline-flex h-8 items-center justify-center rounded-[10px
             </div>
             <div class="space-y-1.5">
               <SettingsSummaryRow label="前缀" :value="imageSource || '未设置'" mono :muted="!imageSource" />
+              <SettingsSummaryRow label="构建复用" :value="allowBuildImageReuse ? '允许' : '强制重建'" />
               <SettingsSummaryRow label="私有仓库" :value="`${registryCount} 个`" />
             </div>
           </div>
@@ -323,6 +326,7 @@ const ghostBtnClass = 'inline-flex h-8 items-center justify-center rounded-[10px
             <div class="space-y-1.5">
               <SettingsSummaryRow label="Webhook" :value="webhookSet ? (webhookMasked || '已配置') : '未配置'" mono :muted="!webhookSet" />
               <SettingsSummaryRow label="超时" :value="`${webhookTimeout} 秒`" />
+              <SettingsSummaryRow label="推送类别" :value="alertCategorySummary" :muted="alertCategorySummary === '未启用'" />
               <SettingsSummaryRow label="IP 白名单" :value="allowedIpCount ? `${allowedIpCount} 条` : '不限制'" />
             </div>
           </div>

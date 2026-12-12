@@ -61,6 +61,19 @@ def _get_csv_env(key: str, default: Optional[str] = None) -> list:
     return [item.strip() for item in raw.split(",") if item.strip()]
 
 
+# 与 utils.alert_categories.KNOWN_CATEGORY_IDS 对齐；settings 不反向依赖 utils。
+_ALERT_CATEGORY_ORDER = ("container_health", "system_resource", "container_lifecycle")
+
+
+def _resolve_alert_enabled_categories() -> list:
+    """解析启用的告警类别；未设置时默认靶机异常 + 系统资源。"""
+    known = set(_ALERT_CATEGORY_ORDER)
+    if "ALERT_ENABLED_CATEGORIES" not in os.environ:
+        return ["container_health", "system_resource"]
+    selected = {item for item in _get_csv_env("ALERT_ENABLED_CATEGORIES") if item in known}
+    return [cid for cid in _ALERT_CATEGORY_ORDER if cid in selected]
+
+
 def _is_absolute_base_dir(path: str) -> bool:
     """判断 ALLOWED_BASE_DIR 是否为绝对路径（跨平台）。
 
@@ -169,6 +182,8 @@ class AppConfig:
     CONTAINER_CPU_LIMIT: Optional[float] = _get_float_env_optional("CONTAINER_CPU_LIMIT")
     CONTAINER_CPU_SHARES: Optional[int] = _get_int_env_optional("CONTAINER_CPU_SHARES")
     IMAGE_SOURCE: Optional[str] = os.getenv("IMAGE_SOURCE")
+    # 同名 tag 已存在时是否跳过重建；关闭后每次强制 build，便于停用时 delete_image 清掉本实例镜像
+    ALLOW_BUILD_IMAGE_REUSE: bool = _get_bool_env("ALLOW_BUILD_IMAGE_REUSE", True)
     WEBUI_API_BASE: Optional[str] = os.getenv("WEBUI_API_BASE")
     WEBUI_POLL_INTERVAL_SEC: int = _get_int_env("WEBUI_POLL_INTERVAL_SEC", 30)
     COMPOSE_MANAGED_SUBNET_POOL: str = os.getenv("COMPOSE_MANAGED_SUBNET_POOL", "172.30.0.0/16")
@@ -245,10 +260,8 @@ class AppConfig:
     # 告警 Webhook
     ALERT_WEBHOOK_URL: Optional[str] = os.getenv("ALERT_WEBHOOK_URL")
     ALERT_WEBHOOK_TIMEOUT: int = _get_int_env("ALERT_WEBHOOK_TIMEOUT", 5)
-    # 异常/风险告警是否推送（靶机 unhealthy、磁盘超阈值；关闭后只剩 /alerts/test）
-    ALERT_EVENT_NOTIFICATIONS: bool = _get_bool_env("ALERT_EVENT_NOTIFICATIONS", True)
-    # 容器创建/销毁是否推送（默认关闭，避免正常开靶刷屏）
-    ALERT_LIFECYCLE_NOTIFICATIONS: bool = _get_bool_env("ALERT_LIFECYCLE_NOTIFICATIONS", False)
+    # 启用的告警类别（container_health / system_resource / container_lifecycle）
+    ALERT_ENABLED_CATEGORIES: list = field(default_factory=_resolve_alert_enabled_categories)
     # 磁盘占用阈值，0 表示关闭巡检
     ALERT_DISK_PERCENT: int = _get_int_env("ALERT_DISK_PERCENT", 85)
     ALERT_DISK_WATCH_INTERVAL_SEC: int = _get_int_env("ALERT_DISK_WATCH_INTERVAL_SEC", 300)
@@ -454,6 +467,15 @@ class AppConfig:
             raise ValueError("ALERT_DISK_WATCH_INTERVAL_SEC 不能小于 30 秒")
         if self.ALERT_WEBHOOK_TIMEOUT <= 0:
             raise ValueError("ALERT_WEBHOOK_TIMEOUT 必须大于 0")
+        known_alert_categories = set(_ALERT_CATEGORY_ORDER)
+        self.ALERT_ENABLED_CATEGORIES = [
+            cid for cid in _ALERT_CATEGORY_ORDER
+            if cid in {
+                str(item).strip()
+                for item in (self.ALERT_ENABLED_CATEGORIES or [])
+                if str(item or "").strip() in known_alert_categories
+            }
+        ]
 
         self.TRUSTED_PROXY_NETWORKS = parse_ip_networks(self.TRUSTED_PROXY_IPS, "TRUSTED_PROXY_IPS")
         self.API_ALLOWED_NETWORKS = parse_ip_networks(self.API_ALLOWED_IPS, "API_ALLOWED_IPS")

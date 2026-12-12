@@ -40,6 +40,7 @@ export function usePreferencesModals() {
   const registryFormSaving = ref(false);
   const registryEditingId = ref('');
   const imageSourceInput = ref('');
+  const allowBuildImageReuseInput = ref(true);
   const composeManagedSubnetPool = ref('172.30.0.0/16');
   const composeManagedSubnetPrefix = ref('24');
   const webhookUrl = ref('');
@@ -47,6 +48,8 @@ export function usePreferencesModals() {
   const webhookUrlMasked = ref('');
   const webhookUrlTouched = ref(false);
   const webhookTimeout = ref('5');
+  const alertEnabledCategories = ref([]);
+  const alertAvailableCategories = ref([]);
   const allowedIpsText = ref('');
   const registryForm = ref({
     address: '',
@@ -71,6 +74,12 @@ export function usePreferencesModals() {
       webhookUrlMasked.value = String(webhook?.webhookUrlMasked || '');
       webhookUrlTouched.value = false;
       webhookTimeout.value = String(webhook?.webhookTimeout ?? 5);
+      alertEnabledCategories.value = Array.isArray(webhook?.enabledCategories)
+        ? [...webhook.enabledCategories]
+        : [];
+      alertAvailableCategories.value = Array.isArray(webhook?.availableCategories)
+        ? webhook.availableCategories
+        : [];
       allowedIpsText.value = Array.isArray(accessControl?.allowedIps)
         ? accessControl.allowedIps.join('\n')
         : '';
@@ -92,6 +101,7 @@ export function usePreferencesModals() {
       const [webhookResult, accessResult] = await Promise.all([
         settingsStore.saveAlertWebhookSetting(webhookUrl.value, webhookTimeout.value, {
           webhookUrlTouched: webhookUrlTouched.value,
+          enabledCategories: alertEnabledCategories.value,
         }),
         settingsStore.saveAccessControlSetting(allowedIpsText.value),
       ]);
@@ -146,11 +156,12 @@ export function usePreferencesModals() {
 
     imageSourcePreferencesLoading.value = true;
     try {
-      const [imageSource] = await Promise.all([
+      const [imageSettings] = await Promise.all([
         settingsStore.loadImageSourceSetting(),
         refreshRegistries(),
       ]);
-      imageSourceInput.value = String(imageSource || '');
+      imageSourceInput.value = String(imageSettings?.imageSource || '');
+      allowBuildImageReuseInput.value = imageSettings?.allowBuildImageReuse !== false;
       showImageSourcePreferences.value = true;
     } catch (error) {
       uiStore.showMessage(error.message || '加载镜像源设置失败', 'error');
@@ -167,8 +178,12 @@ export function usePreferencesModals() {
   async function saveImageSourcePreferences() {
     imageSourcePreferencesSaving.value = true;
     try {
-      const result = await settingsStore.saveImageSourceSetting(imageSourceInput.value);
+      const result = await settingsStore.saveImageSourceSetting(
+        imageSourceInput.value,
+        allowBuildImageReuseInput.value,
+      );
       imageSourceInput.value = settingsStore.settings.imageSource;
+      allowBuildImageReuseInput.value = settingsStore.settings.allowBuildImageReuse !== false;
       uiStore.showMessage(String(result?.msg || '镜像源设置已保存'), 'success');
       closeImageSourcePreferences();
     } catch (error) {
@@ -334,6 +349,7 @@ export function usePreferencesModals() {
     registryForm,
     registryConfirmModal,
     imageSourceInput,
+    allowBuildImageReuseInput,
     composeManagedSubnetPool,
     composeManagedSubnetPrefix,
     webhookUrl,
@@ -341,6 +357,8 @@ export function usePreferencesModals() {
     webhookUrlMasked,
     webhookUrlTouched,
     webhookTimeout,
+    alertEnabledCategories,
+    alertAvailableCategories,
     allowedIpsText,
     openSystemPreferences,
     closeSystemPreferences,

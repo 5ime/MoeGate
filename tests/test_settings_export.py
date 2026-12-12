@@ -16,6 +16,7 @@ def test_export_omits_credentials(monkeypatch):
     monkeypatch.setattr(config, "API_KEY", "unit-test-key")
     monkeypatch.setattr(config, "ALERT_WEBHOOK_URL", "https://hooks.example.com/secret-token")
     monkeypatch.setattr(config, "IMAGE_SOURCE", "mirror.local")
+    monkeypatch.setattr(config, "ALLOW_BUILD_IMAGE_REUSE", False)
 
     response = _client().get("/api/v1/settings/export", headers=_headers())
     assert response.status_code == 200
@@ -23,7 +24,9 @@ def test_export_omits_credentials(monkeypatch):
 
     assert data["schema"] == 1
     assert data["image_source"]["image_source"] == "mirror.local"
+    assert data["image_source"]["allow_build_image_reuse"] is False
     assert data["alerts"]["webhook_configured"] is True
+    assert "enabled_categories" in data["alerts"]
     # URL 本身不能出现在导出里
     assert "secret-token" not in response.get_data(as_text=True)
     assert "webhook_url" not in data["alerts"]

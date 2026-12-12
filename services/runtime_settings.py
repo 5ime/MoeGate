@@ -51,12 +51,21 @@ def _finalize_update(data: Dict[str, object], success_label: str) -> Tuple[str, 
 
 
 def update_image_source(body: Dict[str, object]) -> Tuple[Optional[str], Optional[Tuple[str, Dict[str, object]]]]:
-    validation_error, image_source = parse_image_source_update(body)
+    validation_error, values = parse_image_source_update(body)
     if validation_error:
         return validation_error, None
 
-    runtime_store.set("IMAGE_SOURCE", image_source or None)
-    data = build_image_source_setting_data(image_source=image_source)
+    if "image_source" in values:
+        runtime_store.set("IMAGE_SOURCE", values["image_source"] or None)
+    if "allow_build_image_reuse" in values:
+        runtime_store.set("ALLOW_BUILD_IMAGE_REUSE", bool(values["allow_build_image_reuse"]))
+
+    data = build_image_source_setting_data(
+        image_source=None if "image_source" not in values else str(values["image_source"] or ""),
+        allow_build_image_reuse=(
+            None if "allow_build_image_reuse" not in values else bool(values["allow_build_image_reuse"])
+        ),
+    )
     return None, _finalize_update(data, "镜像源设置更新成功")
 
 
@@ -97,6 +106,8 @@ def update_alert_webhook(body: Dict[str, object]) -> Tuple[Optional[str], Option
         "webhook_url": applied["webhook_url_masked"],
         "webhook_url_set": bool(applied["webhook_url"]),
         "webhook_timeout": applied["webhook_timeout"],
+        "enabled_categories": applied["enabled_categories"],
+        "available_categories": build_alert_webhook_settings_data()["available_categories"],
     }
     return None, _finalize_update(data, "告警 Webhook 设置更新成功")
 
@@ -223,6 +234,7 @@ def export_settings() -> Dict[str, object]:
         "alerts": {
             "webhook_timeout": alert_timeout,
             "webhook_configured": bool(config.ALERT_WEBHOOK_URL),
+            "enabled_categories": list(getattr(config, "ALERT_ENABLED_CATEGORIES", []) or []),
         },
         "access_control": build_access_control_settings_data(),
     }
@@ -273,6 +285,15 @@ def import_settings(
                 require_caller_in_list=require_caller_in_list,
             ),
         )
+    if isinstance(body.get("alerts"), dict):
+        alerts_body = {}
+        raw_alerts = body["alerts"]
+        if "webhook_timeout" in raw_alerts:
+            alerts_body["webhook_timeout"] = raw_alerts.get("webhook_timeout")
+        if "enabled_categories" in raw_alerts:
+            alerts_body["enabled_categories"] = raw_alerts.get("enabled_categories")
+        if alerts_body:
+            _run("告警", lambda: update_alert_webhook(alerts_body))
 
     if not applied and errors:
         return "导入失败：" + "；".join(errors), None

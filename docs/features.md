@@ -7,6 +7,7 @@
 | 能力 | 实现 | 接口 / 入口 | WebUI |
 |------|------|-------------|-------|
 | Dockerfile 构建启动 | `services/container/builder.py`、`single_container.py` | `POST /containers` | 创建 → 目录选择 |
+| 构建镜像复用开关 | `image_workflow.py`、`ALLOW_BUILD_IMAGE_REUSE` | `GET/PUT /settings/image-source` | 配置 → 镜像源 |
 | 镜像直接启动 | `services/container/image_workflow.py` | `POST /containers`（`image`） | 创建 → 镜像 |
 | Compose 单/多 service | `services/container/compose.py`、`port_manager.py` | `POST /containers` | 创建 → 目录选择 |
 | Compose 变量替换 | `compose_env.py` | `${VAR}` 解析，三种 FLAG 模式 | 创建 → 环境变量 |
@@ -74,8 +75,8 @@
 | Prometheus 指标 | `core/metrics.py` | `GET /metrics`、`GET /api/v1/metrics` | 概况页 |
 | 探活 | `app.py` | `GET /healthz` | 顶栏状态 |
 | 告警测试 | `utils/alerts.py` | `POST /alerts/test` | 配置页 |
-| 事件告警 | `utils/notify.py` | 靶机异常、磁盘阈值 → Webhook（带冷却）；创建/销毁需另开开关 | — |
-| Webhook 配置 | `utils/system_alert_settings.py` | `GET/PUT /settings/alerts/webhook` | 配置页 |
+| 事件告警 | `utils/notify.py`、`utils/alert_categories.py` | 按类别推 Webhook（靶机异常 / 系统资源 / 生命周期） | 配置页 |
+| Webhook 配置 | `utils/system_alert_settings.py`、`utils/alert_categories.py` | `GET/PUT /settings/alerts/webhook`（含推送类别） | 配置页 |
 | 镜像源前缀 | `utils/system_settings.py` | `GET/PUT /settings/image-source` | 镜像源弹窗 |
 | 网络地址池 | `system_settings.py` | `GET/PUT /settings/networking` | 配置页 |
 | WebUI / 配额 | `system_settings.py` | `GET/PUT /settings/webui` | 配置页 / 创建偏好 |

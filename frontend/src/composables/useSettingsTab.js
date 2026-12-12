@@ -97,6 +97,14 @@ export function useSettingsTab() {
   const webhookSet = computed(() => !!settings.value.alerts.webhookUrlSet);
   const webhookMasked = computed(() => settings.value.alerts.webhookUrlMasked || '');
   const webhookTimeout = computed(() => settings.value.alerts.webhookTimeout);
+  const alertCategorySummary = computed(() => {
+    const enabled = new Set(settings.value.alerts.enabledCategories || []);
+    const labels = (settings.value.alerts.availableCategories || [])
+      .filter((item) => enabled.has(item.id))
+      .map((item) => item.label);
+    if (!labels.length) return '未启用';
+    return labels.join('、');
+  });
   const allowedIpCount = computed(() => settings.value.accessControl.allowedIps.length);
   const registryCount = computed(() => registries.value.length);
   const updatedAtText = computed(() => formatRelativeTime(lastUpdatedAt.value));
@@ -503,10 +511,12 @@ export function useSettingsTab() {
     webhookSet,
     webhookMasked,
     webhookTimeout,
+    alertCategorySummary,
     allowedIpCount,
     registryCount,
     updatedAtText,
     imageSource: computed(() => settings.value.imageSource),
+    allowBuildImageReuse: computed(() => settings.value.allowBuildImageReuse !== false),
     networking: computed(() => settings.value.networking),
     trafficStorageReady: computed(() => !!settings.value.trafficCapture.storageReady),
     statusError,

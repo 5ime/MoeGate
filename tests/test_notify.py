@@ -1,4 +1,4 @@
-"""事件通知：入队、冷却与关闭开关。"""
+"""事件通知：入队、冷却与类别开关。"""
 
 import time
 
@@ -17,22 +17,26 @@ def _reset_notify_state(monkeypatch):
     yield
 
 
+def _enable_categories(monkeypatch, *categories):
+    monkeypatch.setattr(config, "ALERT_ENABLED_CATEGORIES", list(categories))
+
+
 def test_disabled_without_webhook(monkeypatch):
     monkeypatch.setattr(config, "ALERT_WEBHOOK_URL", None)
+    _enable_categories(monkeypatch, "container_health")
     assert notify.notify("container.unhealthy", {"message": "x"}) is False
 
 
-def test_disabled_when_event_notifications_off(monkeypatch):
+def test_disabled_when_category_off(monkeypatch):
     monkeypatch.setattr(config, "ALERT_WEBHOOK_URL", "https://hooks.example.com/robot")
-    monkeypatch.setattr(config, "ALERT_EVENT_NOTIFICATIONS", False)
+    _enable_categories(monkeypatch)
     assert notify.notify("container.unhealthy", {"message": "x"}) is False
 
 
 def test_lifecycle_off_by_default(monkeypatch):
     """创建/销毁默认不推，避免正常开靶刷屏。"""
     monkeypatch.setattr(config, "ALERT_WEBHOOK_URL", "https://hooks.example.com/robot")
-    monkeypatch.setattr(config, "ALERT_EVENT_NOTIFICATIONS", True)
-    monkeypatch.setattr(config, "ALERT_LIFECYCLE_NOTIFICATIONS", False)
+    _enable_categories(monkeypatch, "container_health", "system_resource")
     assert notify.notify_container_created({
         "container_id": "abc123",
         "container_name": "student-1",
@@ -42,15 +46,14 @@ def test_lifecycle_off_by_default(monkeypatch):
 
 def test_alerts_still_work_when_lifecycle_off(monkeypatch):
     monkeypatch.setattr(config, "ALERT_WEBHOOK_URL", "https://hooks.example.com/robot")
-    monkeypatch.setattr(config, "ALERT_EVENT_NOTIFICATIONS", True)
-    monkeypatch.setattr(config, "ALERT_LIFECYCLE_NOTIFICATIONS", False)
+    _enable_categories(monkeypatch, "container_health")
     monkeypatch.setattr(notify, "send_alert_message", lambda *args, **kwargs: True)
     assert notify.notify("container.unhealthy", {"message": "down"}) is True
 
 
 def test_enqueues_and_sends_in_background(monkeypatch):
     monkeypatch.setattr(config, "ALERT_WEBHOOK_URL", "https://hooks.example.com/robot")
-    monkeypatch.setattr(config, "ALERT_EVENT_NOTIFICATIONS", True)
+    _enable_categories(monkeypatch, "container_health")
 
     sent = []
     monkeypatch.setattr(notify, "send_alert_message", lambda event, payload, **kwargs: sent.append((event, payload)))
@@ -65,7 +68,7 @@ def test_enqueues_and_sends_in_background(monkeypatch):
 
 def test_cooldown_suppresses_repeat(monkeypatch):
     monkeypatch.setattr(config, "ALERT_WEBHOOK_URL", "https://hooks.example.com/robot")
-    monkeypatch.setattr(config, "ALERT_EVENT_NOTIFICATIONS", True)
+    _enable_categories(monkeypatch, "system_resource")
     monkeypatch.setattr(notify, "send_alert_message", lambda *args, **kwargs: True)
 
     assert notify.notify("system.disk_high", {}, cooldown_seconds=60) is True
@@ -74,8 +77,7 @@ def test_cooldown_suppresses_repeat(monkeypatch):
 
 def test_container_created_payload(monkeypatch):
     monkeypatch.setattr(config, "ALERT_WEBHOOK_URL", "https://hooks.example.com/robot")
-    monkeypatch.setattr(config, "ALERT_EVENT_NOTIFICATIONS", True)
-    monkeypatch.setattr(config, "ALERT_LIFECYCLE_NOTIFICATIONS", True)
+    _enable_categories(monkeypatch, "container_lifecycle")
     captured = {}
     monkeypatch.setattr(notify, "notify", lambda event, payload, **kwargs: captured.update(
         {"event": event, "payload": payload, "kwargs": kwargs}
@@ -93,8 +95,7 @@ def test_container_created_payload(monkeypatch):
 
 def test_container_destroyed_reason(monkeypatch):
     monkeypatch.setattr(config, "ALERT_WEBHOOK_URL", "https://hooks.example.com/robot")
-    monkeypatch.setattr(config, "ALERT_EVENT_NOTIFICATIONS", True)
-    monkeypatch.setattr(config, "ALERT_LIFECYCLE_NOTIFICATIONS", True)
+    _enable_categories(monkeypatch, "container_lifecycle")
     captured = {}
     monkeypatch.setattr(notify, "notify", lambda event, payload, **kwargs: captured.update(payload) or True)
 
@@ -104,7 +105,7 @@ def test_container_destroyed_reason(monkeypatch):
 
 def test_queue_full_drops_without_raising(monkeypatch):
     monkeypatch.setattr(config, "ALERT_WEBHOOK_URL", "https://hooks.example.com/robot")
-    monkeypatch.setattr(config, "ALERT_EVENT_NOTIFICATIONS", True)
+    _enable_categories(monkeypatch, "container_health")
     monkeypatch.setattr(notify, "_ensure_worker", lambda: None)
     monkeypatch.setattr(notify, "_queue", notify.queue.Queue(maxsize=1), raising=False)
     notify._queue.put_nowait(("x", {}, {}))

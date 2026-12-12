@@ -13,6 +13,8 @@ const props = defineProps({
   webhookUrlSet: { type: Boolean, default: false },
   webhookUrlMasked: { type: String, default: '' },
   webhookTimeout: { type: String, default: '5' },
+  enabledCategories: { type: Array, default: () => [] },
+  availableCategories: { type: Array, default: () => [] },
   allowedIpsText: { type: String, default: '' },
 });
 
@@ -23,6 +25,7 @@ const emit = defineEmits([
   'webhook-url-touched',
   'update:webhookUrl',
   'update:webhookTimeout',
+  'update:enabledCategories',
   'update:allowedIpsText',
 ]);
 
@@ -40,6 +43,8 @@ const currentUrl = computed(() => {
   return '';
 });
 
+const enabledSet = computed(() => new Set(props.enabledCategories || []));
+
 function onWebhookUrlInput(event) {
   pendingClear.value = false;
   emit('webhook-url-touched');
@@ -50,6 +55,16 @@ function clearWebhook() {
   pendingClear.value = true;
   emit('webhook-url-touched');
   emit('update:webhookUrl', '');
+}
+
+function toggleCategory(categoryId, checked) {
+  const id = String(categoryId || '').trim();
+  if (!id) return;
+  const next = new Set(props.enabledCategories || []);
+  if (checked) next.add(id);
+  else next.delete(id);
+  const order = (props.availableCategories || []).map((item) => String(item?.id || '').trim()).filter(Boolean);
+  emit('update:enabledCategories', order.length ? order.filter((cid) => next.has(cid)) : [...next]);
 }
 </script>
 
@@ -138,10 +153,34 @@ function clearWebhook() {
           </div>
         </div>
 
+        <div class="mt-4">
+          <p class="field-label">推送类别</p>
+          <div class="mt-2 space-y-2">
+            <label
+              v-for="item in availableCategories"
+              :key="item.id"
+              class="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 transition"
+              :class="saving ? 'cursor-not-allowed opacity-55' : 'cursor-pointer hover:border-slate-300'"
+            >
+              <input
+                type="checkbox"
+                class="mt-0.5 h-3.5 w-3.5 rounded border-slate-300"
+                :checked="enabledSet.has(item.id)"
+                :disabled="saving"
+                @change="toggleCategory(item.id, $event.target.checked)"
+              />
+              <span class="min-w-0">
+                <span class="block text-sm font-medium text-slate-900">{{ item.label }}</span>
+                <span class="mt-0.5 block text-[11px] leading-4 text-slate-500">{{ item.description }}</span>
+              </span>
+            </label>
+          </div>
+        </div>
+
         <p class="mt-1.5 text-[11px] leading-4 text-slate-500">
           <template v-if="pendingClear">保存后关闭；也可重新填写 URL。</template>
-          <template v-else-if="webhookUrlSet">不填则保持现有地址。</template>
-          <template v-else>填写并保存后启用。</template>
+          <template v-else-if="webhookUrlSet">不填则保持现有地址。取消勾选的类别不会推送。</template>
+          <template v-else>填写并保存后启用；测试消息不受类别限制。</template>
         </p>
       </SectionCard>
     </div>

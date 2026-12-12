@@ -65,6 +65,7 @@ const {
   showImageSourcePreferences,
   imageSourcePreferencesSaving,
   imageSourceInput,
+  allowBuildImageReuseInput,
   registries,
   registriesLoading,
   showRegistryForm,
@@ -96,6 +97,8 @@ const {
   webhookUrlMasked,
   webhookTimeout,
   webhookUrlTouched,
+  alertEnabledCategories,
+  alertAvailableCategories,
   allowedIpsText,
   closeSystemPreferences,
   saveSystemPreferences,
@@ -280,6 +283,7 @@ const serviceDotClass = computed(() => ({
       :visible="showImageSourcePreferences"
       :saving="imageSourcePreferencesSaving"
       v-model:image-source="imageSourceInput"
+      v-model:allow-build-image-reuse="allowBuildImageReuseInput"
       :registries="registries"
       :registries-loading="registriesLoading"
       @close="closeImageSourcePreferences"
@@ -332,6 +336,8 @@ const serviceDotClass = computed(() => ({
       :webhook-url-set="webhookUrlSet"
       :webhook-url-masked="webhookUrlMasked"
       v-model:webhook-timeout="webhookTimeout"
+      v-model:enabled-categories="alertEnabledCategories"
+      :available-categories="alertAvailableCategories"
       v-model:allowed-ips-text="allowedIpsText"
       @webhook-url-touched="webhookUrlTouched = true"
       @close="closeSystemPreferences"

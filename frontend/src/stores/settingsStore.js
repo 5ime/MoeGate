@@ -5,6 +5,7 @@ import { apiRequest } from '../api/client';
 export const useSettingsStore = defineStore('settings', () => {
   const settings = ref({
     imageSource: '',
+    allowBuildImageReuse: true,
     networking: {
       composeManagedSubnetPool: '172.30.0.0/16',
       composeManagedSubnetPrefix: 24,
@@ -14,6 +15,8 @@ export const useSettingsStore = defineStore('settings', () => {
       webhookUrlSet: false,
       webhookUrlMasked: '',
       webhookTimeout: 5,
+      enabledCategories: [],
+      availableCategories: [],
     },
     accessControl: {
       allowedIps: [],
@@ -59,8 +62,10 @@ export const useSettingsStore = defineStore('settings', () => {
   async function loadImageSourceSetting() {
     const result = await apiRequest('/settings/image-source');
     const value = String(result?.data?.image_source || '');
+    const allowReuse = result?.data?.allow_build_image_reuse !== false;
     settings.value.imageSource = value;
-    return value;
+    settings.value.allowBuildImageReuse = allowReuse;
+    return { imageSource: value, allowBuildImageReuse: allowReuse };
   }
 
   async function loadNetworkingSetting() {
@@ -84,22 +89,37 @@ export const useSettingsStore = defineStore('settings', () => {
     const timeout = Number.isFinite(Number(result?.data?.webhook_timeout))
       ? Number(result.data.webhook_timeout)
       : 5;
+    const enabledCategories = Array.isArray(result?.data?.enabled_categories)
+      ? result.data.enabled_categories.map((item) => String(item || '').trim()).filter(Boolean)
+      : [];
+    const availableCategories = Array.isArray(result?.data?.available_categories)
+      ? result.data.available_categories
+      : [];
     settings.value.alerts.webhookUrl = '';
     settings.value.alerts.webhookUrlSet = !!result?.data?.webhook_url_set;
     settings.value.alerts.webhookUrlMasked = masked;
     settings.value.alerts.webhookTimeout = timeout;
+    settings.value.alerts.enabledCategories = enabledCategories;
+    settings.value.alerts.availableCategories = availableCategories;
     return {
       webhookUrl: '',
       webhookUrlSet: settings.value.alerts.webhookUrlSet,
       webhookUrlMasked: masked,
       webhookTimeout: timeout,
+      enabledCategories,
+      availableCategories,
     };
   }
 
   async function saveAlertWebhookSetting(webhookUrl, webhookTimeout, options = {}) {
     const value = String(webhookUrl || '').trim();
     const timeout = Number.isFinite(Number(webhookTimeout)) ? Number(webhookTimeout) : 5;
-    const body = { webhook_timeout: timeout };
+    const body = {
+      webhook_timeout: timeout,
+      enabled_categories: Array.isArray(options.enabledCategories)
+        ? options.enabledCategories
+        : settings.value.alerts.enabledCategories,
+    };
     if (options.webhookUrlTouched) {
       body.webhook_url = value;
     }
@@ -139,13 +159,18 @@ export const useSettingsStore = defineStore('settings', () => {
     return apiRequest('/alerts/test', { method: 'POST', body: {} });
   }
 
-  async function saveImageSourceSetting(imageSource) {
+  async function saveImageSourceSetting(imageSource, allowBuildImageReuse = true) {
     const value = String(imageSource || '').trim();
+    const allowReuse = allowBuildImageReuse !== false;
     const result = await apiRequest('/settings/image-source', {
       method: 'PUT',
-      body: { image_source: value },
+      body: {
+        image_source: value,
+        allow_build_image_reuse: allowReuse,
+      },
     });
     settings.value.imageSource = value;
+    settings.value.allowBuildImageReuse = allowReuse;
     return result;
   }
 

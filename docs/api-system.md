@@ -28,10 +28,10 @@
 
 | 接口 | 方法 | 字段 |
 |------|------|------|
-| `/api/v1/settings/image-source` | PUT | `image_source`（string，可为空字符串表示清除前缀） |
+| `/api/v1/settings/image-source` | PUT | **可选** `image_source`（string，空字符串清除前缀）、`allow_build_image_reuse`（bool，同名 tag 是否复用已构建镜像；默认 true）；至少提供一个字段 |
 | `/api/v1/settings/webui` | PUT | **必填** `api_base`（string）、`poll_interval_sec`（int）；**可选** `max_containers`、`max_renew_times`（受 `LOCK_RUNTIME_QUOTA_TO_BOOT` 约束） |
 | `/api/v1/settings/networking` | PUT | `compose_managed_subnet_pool`（string）、`compose_managed_subnet_prefix`（int） |
-| `/api/v1/settings/alerts/webhook` | PUT | **可选** `webhook_url`（string，空字符串关闭）、`webhook_timeout`（int，秒） |
+| `/api/v1/settings/alerts/webhook` | PUT | **可选** `webhook_url`（string，空字符串关闭）、`webhook_timeout`（int，秒）、`enabled_categories`（string 数组：`container_health` / `system_resource` / `container_lifecycle`） |
 | `/api/v1/settings/access-control` | PUT | **必填** `allowed_ips`（string 数组；空数组表示不限制；经 X-API-Key 保存且非空时必须包含当前调用方 IP；WebUI 会话保存不强制） |
 | `/api/v1/settings/container-defaults` | PUT | **可选** `max_time`（int，1-604800 秒）、`min_port` / `max_port`（int，1024-65535 且 min < max）、`memory_limit`（string，如 `512m` / `2g`）、`cpu_limit`（number，`null` 表示不限制）、`cpu_shares`（int，≥0）；只影响之后新建的容器 |
 | `/api/v1/settings/traffic-capture` | PUT | **可选** `enabled`、`default_capture`（bool）、`retention_hours` / `quota_mb`（int，≥0）、`rotate_mb` / `max_files`（int，>0）、`filter`（string）；启用前须已配置 `TRAFFIC_CAPTURE_VOLUME` 或 `TRAFFIC_CAPTURE_HOST_DIR` |
@@ -43,7 +43,7 @@
 
 ## 配置导出 / 导入
 
-`GET /settings/export` 返回 `schema` / `exported_at` 与 `container_defaults`、`webui`、`networking`、`image_source`、`alerts`、`access_control` 六段；`alerts` 只含超时和「是否已配置」，**webhook URL、仓库密码、API Key 都不在导出范围内**。
+`GET /settings/export` 返回 `schema` / `exported_at` 与 `container_defaults`、`webui`、`networking`、`image_source`（含 `allow_build_image_reuse`）、`alerts`、`access_control` 六段；`alerts` 含超时、是否已配置、启用类别，**webhook URL、仓库密码、API Key 都不在导出范围内**。
 
 `POST /settings/import` 接受同样结构，逐段校验并应用，某段非法只影响该段，响应 `data.applied` / `data.errors` 说明结果；经 X-API-Key 导入时访问白名单仍要求包含当前调用方 IP，经 WebUI 会话导入则不强制（白名单本就不约束 WebUI）。
 
@@ -62,7 +62,7 @@
 
 配置 `ALERT_WEBHOOK_URL` 后，可通过 `POST /api/v1/alerts/test` 发送测试消息。飞书机器人 webhook（`/open-apis/bot/v2/hook/...`）会自动使用 interactive 卡片格式，失败时降级为 text。通用 webhook 收到 JSON：`{event_type, service, payload}`。
 
-事件类型：`container.unhealthy`（healthcheck 失败或异常退出）、`system.disk_high`；可选 `container.created` / `container.destroyed`（需 `ALERT_LIFECYCLE_NOTIFICATIONS=true`）。`ALERT_EVENT_NOTIFICATIONS=false` 可关掉自动告警、只保留手动测试。事件在后台队列发送，不会阻塞创建/删除接口；同类事件按 key 冷却（容器异常 30 分钟、磁盘阈值 1 小时）。
+事件按类别过滤：`container_health`（`container.unhealthy`）、`system_resource`（`system.disk_high`）、`container_lifecycle`（`container.created` / `container.destroyed`）。默认启用前两类；可在设置页勾选或配置 `ALERT_ENABLED_CATEGORIES`。关闭全部类别后只保留手动测试。事件在后台队列发送，不会阻塞创建/删除接口；同类事件按 key 冷却（容器异常 30 分钟、磁盘阈值 1 小时）。通用 webhook JSON 额外带 `category` 字段。
 
 ## 状态示例
 

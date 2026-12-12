@@ -43,8 +43,17 @@ def test_generic_webhook_payload_without_snapshot(monkeypatch, captured):
     assert ok is True
     body = captured[0]["body"]
     assert body["event_type"] == "traffic_automation_detected"
+    assert "category" not in body
     assert body["payload"]["container_name"] == "student-1"
     assert "snapshot" not in body["payload"]
+
+
+def test_generic_webhook_includes_category_for_known_events(monkeypatch, captured):
+    monkeypatch.setattr(alerts.config, "ALERT_WEBHOOK_URL", "https://hooks.example.com/robot")
+    monkeypatch.setattr(alerts, "collect_runtime_snapshot", lambda: {})
+
+    assert alerts.send_alert_message("container.unhealthy", {"message": "down"}, include_snapshot=False) is True
+    assert captured[0]["body"]["category"] == "container_health"
 
 
 def test_feishu_card_carries_custom_fields(monkeypatch, captured):

@@ -7,6 +7,7 @@ from typing import Any, Dict, Optional, Sequence
 
 from config import config
 from infra.docker import ensure_client
+from utils.alert_categories import category_for_event
 from utils.url_validator import mask_webhook_url, post_webhook_json
 
 logger = logging.getLogger(__name__)
@@ -326,6 +327,9 @@ def send_alert_message(
             "service": "moegate-api",
             "payload": payload,
         }
+        category = category_for_event(event_type)
+        if category:
+            body["category"] = category
 
     try:
         resp = post_webhook_json(url, body, timeout=config.ALERT_WEBHOOK_TIMEOUT)
