@@ -58,7 +58,7 @@ def _sanitize_compose_image_name(raw: str) -> str:
     text = _COMPOSE_IMAGE_MULTI_SEP_RE.sub("-", text).strip(".-") or "compose-image"
     if len(text) <= _COMPOSE_DEFAULT_IMAGE_MAX_LEN:
         return text
-    digest = hashlib.sha1(text.encode("utf-8")).hexdigest()[:8]
+    digest = hashlib.sha1(text.encode("utf-8"), usedforsecurity=False).hexdigest()[:8]
     keep = _COMPOSE_DEFAULT_IMAGE_MAX_LEN - 1 - len(digest)
     prefix = text[:keep].rstrip(".-") or "compose"
     return f"{prefix}-{digest}"
