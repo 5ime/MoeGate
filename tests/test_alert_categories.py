@@ -60,11 +60,12 @@ def test_apply_update_persists_categories(monkeypatch):
 
     called = {}
 
-    def _set(name, value):
-        called[name] = value
-        setattr(config, name, value)
+    def _set_many(values):
+        for name, value in values.items():
+            called[name] = value
+            setattr(config, name, value)
 
-    monkeypatch.setattr(runtime_store, "set", _set)
+    monkeypatch.setattr(runtime_store, "set_many", _set_many)
 
     err, applied = apply_alert_webhook_update({
         "enabled_categories": ["container_lifecycle", "bogus", "system_resource"],
