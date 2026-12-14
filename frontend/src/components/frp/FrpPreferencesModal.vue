@@ -2,6 +2,8 @@
 import BaseModal from '../BaseModal.vue';
 import SectionCard from '../ui/SectionCard.vue';
 import ModalFooterActions from '../ui/ModalFooterActions.vue';
+import InfoTooltip from '../ui/InfoTooltip.vue';
+import ToggleOption from '../ui/ToggleOption.vue';
 import { FIELD_INPUT_CLASS as fieldClass } from '../../utils/formStyles';
 
 defineProps({
@@ -36,10 +38,6 @@ const emit = defineEmits([
 
 function updateField(field, event) {
   emit(`update:${field}`, event.target.value);
-}
-
-function updateBool(field, event) {
-  emit(`update:${field}`, !!event.target.checked);
 }
 </script>
 
@@ -141,37 +139,20 @@ function updateBool(field, event) {
           <span class="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-600">即时生效</span>
         </template>
 
-        <label
-          for="frpUseDomainSwitch"
-          class="flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-3 transition"
-          :class="saving ? 'cursor-not-allowed opacity-55' : 'cursor-pointer hover:border-slate-300'"
-        >
-          <div class="min-w-0">
-            <p class="text-sm font-medium text-slate-900">启用域名模式</p>
-            <p class="mt-0.5 text-[11px] leading-4 text-slate-500">切换后立即下发</p>
-          </div>
-          <div class="flex shrink-0 items-center gap-2.5">
-            <span class="text-xs font-medium" :class="useDomain ? 'text-emerald-700' : 'text-slate-500'">
-              {{ useDomain ? '已启用' : '已关闭' }}
-            </span>
-            <span class="relative inline-block h-6 w-11">
-              <input
-                id="frpUseDomainSwitch"
-                class="peer h-0 w-0 opacity-0"
-                type="checkbox"
-                :checked="useDomain"
-                :disabled="saving"
-                @change="updateBool('useDomain', $event)"
-              />
-              <span class="absolute inset-0 rounded-full bg-slate-300 transition peer-checked:bg-slate-900 peer-disabled:cursor-not-allowed"></span>
-              <span class="absolute left-[3px] top-[3px] h-[18px] w-[18px] rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.18)] transition peer-checked:translate-x-5"></span>
-            </span>
-          </div>
-        </label>
+        <ToggleOption
+          label="启用域名模式"
+          description="切换后立即下发"
+          :model-value="useDomain"
+          :disabled="saving"
+          @update:modelValue="emit('update:useDomain', $event)"
+        />
 
         <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label for="frpVhostHttpPortInput" class="field-label">HTTP 入口端口</label>
+            <label for="frpVhostHttpPortInput" class="field-label">
+              HTTP 入口端口
+              <InfoTooltip text="对应 frps 的 vhost_http_port；HTTP/HTTPS 代理经此端口访问" />
+            </label>
             <input
               id="frpVhostHttpPortInput"
               :value="vhostHttpPort"
@@ -184,7 +165,10 @@ function updateBool(field, event) {
             />
           </div>
           <div>
-            <label for="frpDomainSuffixInput" class="field-label">域名后缀</label>
+            <label for="frpDomainSuffixInput" class="field-label">
+              域名后缀
+              <InfoTooltip text="启用后自动分配如 {name}.example.com 的子域名" />
+            </label>
             <input
               id="frpDomainSuffixInput"
               :value="domainSuffix"
@@ -196,9 +180,6 @@ function updateBool(field, event) {
             />
           </div>
         </div>
-        <p class="mt-1.5 text-[11px] leading-4 text-slate-500">
-          {{ useDomain ? '子域名挂在该后缀下；端口对应 vhost_http_port。' : '开启后可填写域名后缀。' }}
-        </p>
       </SectionCard>
     </div>
 

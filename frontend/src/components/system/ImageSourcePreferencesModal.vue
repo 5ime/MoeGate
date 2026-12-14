@@ -2,6 +2,8 @@
 import BaseModal from '../BaseModal.vue';
 import SectionCard from '../ui/SectionCard.vue';
 import ModalFooterActions from '../ui/ModalFooterActions.vue';
+import InfoTooltip from '../ui/InfoTooltip.vue';
+import ToggleOption from '../ui/ToggleOption.vue';
 import { FIELD_INPUT_CLASS as fieldClass } from '../../utils/formStyles';
 
 defineProps({
@@ -43,7 +45,10 @@ function registryTitle(item) {
   >
     <div class="space-y-4">
       <SectionCard title="仓库前缀" description="拉取与创建时，为未带 registry 的镜像自动补前缀。">
-        <label for="imageSourceInput" class="field-label">镜像仓库前缀</label>
+        <label for="imageSourceInput" class="field-label">
+          镜像仓库前缀
+          <InfoTooltip text="未带 registry 的镜像会自动补此前缀；留空则使用原始镜像名" />
+        </label>
         <input
           id="imageSourceInput"
           :value="imageSource"
@@ -53,41 +58,16 @@ function registryTitle(item) {
           placeholder="docker.1ms.run 或 registry.example.com/mirror"
           @input="emit('update:imageSource', $event.target.value)"
         />
-        <p class="mt-1.5 text-[11px] leading-4 text-slate-500">留空则使用原始镜像名。</p>
       </SectionCard>
 
       <SectionCard title="构建镜像复用" description="同名 tag 本地已存在时是否跳过重建。">
-        <label
-          for="allowBuildImageReuseSwitch"
-          class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-3"
-        >
-          <div class="min-w-0">
-            <p class="text-sm font-medium text-slate-900">允许复用已构建镜像</p>
-            <p class="mt-0.5 text-[11px] leading-4 text-slate-500">
-              关闭后每次强制 build；复用开启时慎用「删除镜像」。
-            </p>
-          </div>
-          <div class="flex shrink-0 items-center gap-2.5">
-            <span
-              class="text-xs font-medium"
-              :class="allowBuildImageReuse ? 'text-emerald-700' : 'text-slate-500'"
-            >
-              {{ allowBuildImageReuse ? '已启用' : '已关闭' }}
-            </span>
-            <span class="relative inline-block h-6 w-11">
-              <input
-                id="allowBuildImageReuseSwitch"
-                class="peer h-0 w-0 opacity-0"
-                type="checkbox"
-                :checked="allowBuildImageReuse"
-                :disabled="saving"
-                @change="emit('update:allowBuildImageReuse', $event.target.checked)"
-              />
-              <span class="absolute inset-0 rounded-full bg-slate-300 transition peer-checked:bg-slate-900 peer-disabled:cursor-not-allowed"></span>
-              <span class="absolute left-[3px] top-[3px] h-[18px] w-[18px] rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.18)] transition peer-checked:translate-x-5"></span>
-            </span>
-          </div>
-        </label>
+        <ToggleOption
+          label="允许复用已构建镜像"
+          description="关闭后每次强制 build；复用时慎用「删除镜像」。"
+          :model-value="allowBuildImageReuse"
+          :disabled="saving"
+          @update:modelValue="emit('update:allowBuildImageReuse', $event)"
+        />
       </SectionCard>
 
       <SectionCard title="私有仓库" description="匹配地址的镜像拉取时自动鉴权。">

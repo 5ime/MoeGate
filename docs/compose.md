@@ -73,7 +73,7 @@ MoeGate 通过 **Docker SDK 直接创建容器**（非 `docker compose` CLI）�
 
 | 字段 | 说明 |
 |------|------|
-| `image` / `build` | 镜像拉取或 Dockerfile 构建（build context 受路径白名单约束）；未写 `image:` 时用相对路径+service 派生本地 tag |
+| `image` / `build` | 镜像拉取或 Dockerfile 构建（build context 受路径白名单约束）；未写 `image:` 时派生 `{末级目录}-{service}-{relpath短hash}`（leaf 与 service 相同时去重；同路径复用镜像，容器名仍 UUID）。题库建议显式写 `image:` |
 | `ports` | 宿主机端口由 MoeGate 自动分配（落在 `MIN_PORT`– `MAX_PORT`）；YAML 中勿写固定 host port |
 | `command` | 启动命令，支持 `${VAR}` 替换 |
 | `environment` | 环境变量，支持 `${VAR}` 替换与全局 `env` 合并 |

@@ -1,103 +1,111 @@
 <script setup>
+import { computed } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useNetworksStore } from '../../stores/networksStore';
+import InfoTooltip from '../ui/InfoTooltip.vue';
 
 const { networks } = storeToRefs(useNetworksStore());
 
 const props = defineProps({
   form: { type: Object, required: true },
 });
+
+const isImage = computed(() => props.form.source === 'image');
+
+const networkHelp = computed(() => (
+  isImage.value
+    ? '加入所选 Docker 网络；留空则使用默认 bridge'
+    : 'Dockerfile 加入所选网络；Compose 忽略此项，由 Compose 自行管理'
+));
 </script>
 
 <template>
   <div class="panel-card">
-    <div class="mb-4 flex items-center gap-2 text-sm font-semibold tracking-tight text-slate-900">
+    <div class="panel-card-title">
       <svg class="h-[18px] w-[18px] flex-shrink-0 text-slate-500" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M7.84 1.804A1 1 0 018.82 1h2.36a1 1 0 01.98.804l.331 1.652a6.993 6.993 0 011.929 1.115l1.598-.54a1 1 0 011.186.447l1.18 2.044a1 1 0 01-.205 1.251l-1.267 1.113a7.047 7.047 0 010 2.228l1.267 1.113a1 1 0 01.206 1.25l-1.18 2.045a1 1 0 01-1.187.447l-1.598-.54a6.993 6.993 0 01-1.929 1.115l-.33 1.652a1 1 0 01-.98.804H8.82a1 1 0 01-.98-.804l-.331-1.652a6.993 6.993 0 01-1.929-1.115l-1.598.54a1 1 0 01-1.186-.447l-1.18-2.044a1 1 0 01.205-1.251l1.267-1.114a7.05 7.05 0 010-2.227L1.821 7.773a1 1 0 01-.206-1.25l1.18-2.045a1 1 0 011.187-.447l1.598.54A6.993 6.993 0 017.51 3.456l.33-1.652zM10 13a3 3 0 100-6 3 3 0 000 6z" clip-rule="evenodd"/></svg>
       <span>基础参数</span>
-      <span class="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-500">可选</span>
+      <span class="optional-badge">可选</span>
     </div>
 
     <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
       <div>
-        <label for="containerUid" class="mb-2 field-label">用户标识 (UID)</label>
-        <input id="containerUid" v-model="props.form.uid" type="text" placeholder="可选" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:outline-none" />
-        <p class="mt-2 text-xs leading-relaxed text-slate-500">留空则自动生成 UUID</p>
+        <label for="containerUid" class="mb-2 field-label">
+          用户标识 (UID)
+          <InfoTooltip text="留空则自动生成 UUID" />
+        </label>
+        <input id="containerUid" v-model="props.form.uid" type="text" placeholder="可选" class="field-input" />
       </div>
 
       <div>
-        <label for="maxTime" class="mb-2 field-label">存活时间 (秒)</label>
-        <input id="maxTime" v-model="props.form.max_time" type="number" placeholder="3600" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400" />
+        <label for="maxTime" class="mb-2 field-label">
+          存活时间 (秒)
+          <InfoTooltip text="到期后自动销毁；留空则使用平台默认时长" />
+        </label>
+        <input id="maxTime" v-model="props.form.max_time" type="number" placeholder="3600" class="field-input" />
       </div>
 
       <div>
-        <label for="containerCommand" class="mb-2 field-label">启动命令</label>
-        <input id="containerCommand" v-model="props.form.command" type="text" placeholder="可选" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400" />
+        <label for="containerCommand" class="mb-2 field-label">
+          启动命令
+          <InfoTooltip text="覆盖镜像默认入口；路径/Compose 模式通常留空" />
+        </label>
+        <input id="containerCommand" v-model="props.form.command" type="text" placeholder="可选" class="field-input" />
       </div>
 
       <div>
-        <label for="containerTag" class="mb-2 field-label">构建标签</label>
+        <label for="containerTag" class="mb-2 field-label">
+          构建标签
+          <InfoTooltip v-if="!isImage" text="同名本地镜像可复用；关闭构建复用则强制重建" />
+        </label>
         <div class="relative">
           <input
             id="containerTag"
             v-model="props.form.tag"
-            :disabled="props.form.source === 'image'"
+            :disabled="isImage"
             type="text"
-            :placeholder="props.form.source === 'image' ? '镜像模式下不可用' : '可选'"
-            class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55"
+            :placeholder="isImage ? '镜像模式下不可用' : '可选'"
+            class="field-input"
           />
           <div
-            v-if="props.form.source === 'image'"
+            v-if="isImage"
             class="absolute inset-0 flex items-center justify-center rounded-lg bg-slate-100/80 px-4 text-center text-xs font-medium leading-5 text-slate-600 backdrop-blur-sm"
           >
             镜像模式下不可用
           </div>
         </div>
-        <p v-if="props.form.source !== 'image'" class="mt-1.5 text-xs leading-relaxed text-slate-500">
-          同名本地镜像可复用；关闭构建复用时强制重建。
-        </p>
       </div>
 
       <div class="md:col-span-2">
-        <div class="mb-2 flex items-center justify-between gap-2">
-          <label for="containerNetworkSelect" class="field-label">网络</label>
-        </div>
-
+        <label for="containerNetworkSelect" class="mb-2 field-label">
+          网络
+          <InfoTooltip :text="networkHelp" />
+        </label>
         <div class="relative">
-          <select
-            id="containerNetworkSelect"
-            v-model="props.form.network"
-            class="w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 py-2 pr-10 text-sm text-slate-900 outline-none transition focus:border-slate-400"
-          >
+          <select id="containerNetworkSelect" v-model="props.form.network" class="field-select">
             <option value="">默认 (bridge)</option>
             <option v-for="item in (networks.items || [])" :key="item.id || item.name" :value="item.name">{{ item.name }}</option>
           </select>
-          <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3 text-slate-500">
+          <div class="field-select-chevron">
             <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 10.94l3.71-3.71a.75.75 0 111.06 1.06l-4.24 4.24a.75.75 0 01-1.06 0L5.21 8.29a.75.75 0 01.02-1.08z" clip-rule="evenodd" /></svg>
           </div>
         </div>
-
-        <p class="mt-2 text-xs leading-relaxed text-slate-500">{{ props.form.source === 'image' ? '填写后，容器会加入所选 Docker network；留空则使用默认 bridge。' : '识别为 Dockerfile 时加入所选网络；识别为 Compose 时忽略此项，由 Compose 网络自动管理。' }}</p>
       </div>
 
       <div class="md:col-span-2">
-        <label for="trafficCaptureSelect" class="mb-2 field-label">流量取证</label>
+        <label for="trafficCaptureSelect" class="mb-2 field-label">
+          流量取证
+          <InfoTooltip text="选择「录制」后会附带 tcpdump，将流量保存为 pcap" />
+        </label>
         <div class="relative">
-          <select
-            id="trafficCaptureSelect"
-            v-model="props.form.traffic_capture"
-            class="w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 py-2 pr-10 text-sm text-slate-900 outline-none transition focus:border-slate-400"
-          >
+          <select id="trafficCaptureSelect" v-model="props.form.traffic_capture" class="field-select">
             <option value="">默认</option>
             <option value="on">录制</option>
             <option value="off">不录制</option>
           </select>
-          <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3 text-slate-500">
+          <div class="field-select-chevron">
             <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 10.94l3.71-3.71a.75.75 0 111.06 1.06l-4.24 4.24a.75.75 0 01-1.06 0L5.21 8.29a.75.75 0 01.02-1.08z" clip-rule="evenodd" /></svg>
           </div>
         </div>
-        <p class="mt-2 text-xs leading-relaxed text-slate-500">
-          选择"录制"后，容器会附带 tcpdump sidecar 把流量保存为 pcap
-        </p>
       </div>
     </div>
   </div>

@@ -339,7 +339,7 @@ const serviceDotClass = computed(() => ({
       v-model:enabled-categories="alertEnabledCategories"
       :available-categories="alertAvailableCategories"
       v-model:allowed-ips-text="allowedIpsText"
-      @webhook-url-touched="webhookUrlTouched = true"
+      @webhook-url-touched="webhookUrlTouched = $event !== false"
       @close="closeSystemPreferences"
       @save="saveSystemPreferences"
       @send-test="sendSystemWebhookTest"

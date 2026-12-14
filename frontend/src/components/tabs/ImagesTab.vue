@@ -5,6 +5,7 @@ import ManagedImageDetailModal from '../images/ManagedImageDetailModal.vue';
 import ImagePullProgressModal from '../images/ImagePullProgressModal.vue';
 import SearchSelectBar from '../SearchSelectBar.vue';
 import StatCard from '../ui/StatCard.vue';
+import InfoTooltip from '../ui/InfoTooltip.vue';
 import { useImagesTab } from '../../composables/useImagesTab';
 
 const {
@@ -164,14 +165,17 @@ const {
     <BaseModal
       :visible="pullModal.open"
       title="拉取受管镜像"
-      subtitle="手动拉取后会登记为受管镜像；若已配置全局镜像源，会自动拼接镜像前缀。"
+      subtitle="若已配置全局镜像源，会自动拼接镜像前缀。"
       icon="bolt"
       width="max-w-[640px]"
       close-text="取消"
       @close="closePullModal"
     >
       <div class="space-y-4">
-        <label class="block text-sm font-medium text-slate-900" for="pullImageInput">镜像名称</label>
+        <label class="field-label" for="pullImageInput">
+          镜像名称
+          <InfoTooltip text="手动拉取会登记为受管镜像；自动拉取与构建镜像也会纳入" />
+        </label>
         <input
           id="pullImageInput"
           v-model="pullModal.image"
@@ -181,7 +185,6 @@ const {
           :disabled="pulling"
           @keydown.enter.prevent="submitPull"
         >
-        <p class="text-xs leading-5 text-slate-500">手动拉取会登记为受管镜像；容器创建时的自动拉取和构建镜像也会自动纳入受管范围。</p>
       </div>
       <template #footer>
         <button class="inline-flex h-9 items-center justify-center gap-1.5 rounded-[10px] border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-900 transition hover:border-[#d2d5dc] hover:bg-[#fbfbfc] disabled:cursor-not-allowed disabled:opacity-55" :disabled="pulling" @click="closePullModal">取消</button>

@@ -11,7 +11,7 @@
 | `env` | object | 全局环境变量，键值均为字符串（受 `MAX_CONTAINER_ENV_KEYS` / `MAX_CONTAINER_ENV_VALUE_LEN` 限制） |
 | `max_time` | int | 最大运行时长（秒，不超过 `MAX_TIME`；省略时使用 `MAX_TIME`） |
 | `uid` | string | 自定义容器 UUID v4（可选；默认自动生成） |
-| `tag` | string | Dockerfile 构建镜像 tag（可选）；同名已存在且允许复用时跳过重建。Compose 未写 `image:` 时用路径+service 派生（见 [compose.md](compose.md)） |
+| `tag` | string | Dockerfile 构建镜像 tag（可选）；同名已存在且允许复用时跳过重建。Compose 未写 `image:` 时的派生规则见 [compose.md](compose.md) |
 | `network` | string | 加入指定**受管**网络（可选） |
 | `port_mappings` | string / array | 固定端口映射，如 `"8080:80,8443:443"` 或 `["8080:80"]`；支持 `host:container/protocol`（`tcp`/`udp`）；host 端口须在 `MIN_PORT`–`MAX_PORT` 内 |
 | `min_port` / `max_port` | int | 随机端口分配子范围（会被 clamp 到 `MIN_PORT`–`MAX_PORT`；与 `port_mappings` 互斥） |

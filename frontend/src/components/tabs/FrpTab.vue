@@ -7,6 +7,8 @@ import FrpCreateProxyModal from '../frp/FrpCreateProxyModal.vue';
 import FrpEditProxyModal from '../frp/FrpEditProxyModal.vue';
 import FrpPreferencesModal from '../frp/FrpPreferencesModal.vue';
 import StatCard from '../ui/StatCard.vue';
+import ToggleSwitch from '../ui/ToggleSwitch.vue';
+import InfoTooltip from '../ui/InfoTooltip.vue';
 import { useFrpTab } from '../../composables/useFrpTab';
 
 const {
@@ -73,15 +75,15 @@ const {
             <div class="text-xs font-medium uppercase tracking-wider text-slate-500">FRP 开关</div>
             <span class="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-600">{{ switchSaving ? '保存中...' : '即时生效' }}</span>
           </div>
-          <div class="mt-2 flex items-center justify-between gap-3">
-            <div class="flex items-center gap-3">
-              <label class="relative inline-block h-6 w-11">
-                <input id="frpEnabledSwitch" class="peer h-0 w-0 opacity-0" type="checkbox" :checked="frp.enabled" :disabled="switchSaving" @change="applySwitch" />
-                <span class="absolute inset-0 cursor-pointer rounded-full bg-slate-300 transition peer-checked:bg-slate-900"></span>
-                <span class="absolute left-[3px] top-[3px] h-[18px] w-[18px] rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.18)] transition peer-checked:translate-x-5"></span>
-              </label>
-              <span id="frpEnabledText" class="text-sm font-semibold" :class="frp.enabled ? 'text-emerald-700' : 'text-slate-600'">{{ frp.enabled ? '已启用' : '已关闭' }}</span>
-            </div>
+          <div class="mt-2 flex items-center gap-3">
+            <ToggleSwitch
+              input-id="frpEnabledSwitch"
+              size="md"
+              :model-value="frp.enabled"
+              :disabled="switchSaving"
+              @update:modelValue="applySwitch"
+            />
+            <span id="frpEnabledText" class="text-sm font-semibold" :class="frp.enabled ? 'text-emerald-700' : 'text-slate-600'">{{ frp.enabled ? '已启用' : '已关闭' }}</span>
           </div>
           <p class="mt-auto pt-2 text-xs leading-5 text-slate-500">开启后可使用域名方式代理访问服务</p>
         </div>
@@ -204,10 +206,10 @@ const {
     >
       <div class="rounded-2xl border border-slate-200 bg-white p-4">
         <div class="mb-3 flex items-center justify-between gap-3">
-          <div>
-            <p class="text-xs font-semibold tracking-tight text-slate-900">配置内容</p>
-            <p class="mt-1 text-xs text-slate-500">只读预览，便于排查域名/端口配置问题。</p>
-          </div>
+          <p class="inline-flex items-center gap-1.5 text-xs font-semibold tracking-tight text-slate-900">
+            配置内容
+            <InfoTooltip text="只读预览，便于排查域名/端口配置" />
+          </p>
           <span class="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-600">只读</span>
         </div>
         <pre class="max-h-[64vh] overflow-y-auto rounded-[14px] border border-slate-200 bg-slate-50/60 p-3 font-mono text-xs leading-relaxed text-slate-900">{{ frp.configText || '暂无配置' }}</pre>

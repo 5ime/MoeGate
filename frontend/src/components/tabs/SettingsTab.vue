@@ -4,6 +4,8 @@ import ConfirmModal from '../ConfirmModal.vue';
 import SectionCard from '../ui/SectionCard.vue';
 import SettingsSaveBar from '../ui/SettingsSaveBar.vue';
 import SettingsSummaryRow from '../ui/SettingsSummaryRow.vue';
+import InfoTooltip from '../ui/InfoTooltip.vue';
+import ToggleOption from '../ui/ToggleOption.vue';
 import { useSettingsTab } from '../../composables/useSettingsTab';
 
 const {
@@ -144,27 +146,45 @@ const ghostBtnClass = 'inline-flex h-8 items-center justify-center rounded-[10px
         <p class="mb-2 text-[11px] font-medium uppercase tracking-wider text-slate-400">默认值</p>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label :class="labelClass" for="defaultsMaxTime">最大时长（秒）</label>
+            <label :class="labelClass" for="defaultsMaxTime">
+              最大时长（秒）
+              <InfoTooltip text="新建容器未填存活时间时，使用此默认值" />
+            </label>
             <input id="defaultsMaxTime" v-model="defaults.maxTime" type="number" min="1" :disabled="defaultsSaving" :class="fieldClass" @input="markDefaultsDirty" />
           </div>
           <div>
-            <label :class="labelClass" for="defaultsMemoryLimit">内存</label>
+            <label :class="labelClass" for="defaultsMemoryLimit">
+              内存
+              <InfoTooltip text="默认内存上限，如 512m、2g；留空不限制" />
+            </label>
             <input id="defaultsMemoryLimit" v-model="defaults.memoryLimit" type="text" placeholder="512m / 2g" :disabled="defaultsSaving" :class="fieldClass" @input="markDefaultsDirty" />
           </div>
           <div>
-            <label :class="labelClass" for="defaultsMinPort">起始端口</label>
+            <label :class="labelClass" for="defaultsMinPort">
+              起始端口
+              <InfoTooltip text="随机端口分配的默认下界；创建表单可再收窄" />
+            </label>
             <input id="defaultsMinPort" v-model="defaults.minPort" type="number" min="1024" :disabled="defaultsSaving" :class="fieldClass" @input="markDefaultsDirty" />
           </div>
           <div>
-            <label :class="labelClass" for="defaultsMaxPort">结束端口</label>
+            <label :class="labelClass" for="defaultsMaxPort">
+              结束端口
+              <InfoTooltip text="随机端口分配的默认上界" />
+            </label>
             <input id="defaultsMaxPort" v-model="defaults.maxPort" type="number" max="65535" :disabled="defaultsSaving" :class="fieldClass" @input="markDefaultsDirty" />
           </div>
           <div>
-            <label :class="labelClass" for="defaultsCpuLimit">CPU（核）</label>
+            <label :class="labelClass" for="defaultsCpuLimit">
+              CPU（核）
+              <InfoTooltip text="默认 CPU 核数上限，支持小数；留空不限制" />
+            </label>
             <input id="defaultsCpuLimit" v-model="defaults.cpuLimit" type="text" placeholder="留空不限制" :disabled="defaultsSaving" :class="fieldClass" @input="markDefaultsDirty" />
           </div>
           <div>
-            <label :class="labelClass" for="defaultsCpuShares">CPU Shares</label>
+            <label :class="labelClass" for="defaultsCpuShares">
+              CPU Shares
+              <InfoTooltip text="相对权重（默认 1024），仅在 CPU 争用时生效" />
+            </label>
             <input id="defaultsCpuShares" v-model="defaults.cpuShares" type="number" min="0" :disabled="defaultsSaving" :class="fieldClass" @input="markDefaultsDirty" />
           </div>
         </div>
@@ -174,11 +194,17 @@ const ghostBtnClass = 'inline-flex h-8 items-center justify-center rounded-[10px
         <p class="mb-2 text-[11px] font-medium uppercase tracking-wider text-slate-400">配额</p>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label :class="labelClass" for="settingsMaxContainers">最大容器数</label>
+            <label :class="labelClass" for="settingsMaxContainers">
+              最大容器数
+              <InfoTooltip text="同时运行的容器上限；达到后创建会失败" />
+            </label>
             <input id="settingsMaxContainers" v-model="quota.maxContainers" type="number" min="1" :disabled="quotaSaving" :class="fieldClass" @input="markQuotaDirty" />
           </div>
           <div>
-            <label :class="labelClass" for="settingsMaxRenewTimes">最大续期次数</label>
+            <label :class="labelClass" for="settingsMaxRenewTimes">
+              最大续期次数
+              <InfoTooltip text="单个容器允许续期的次数；0 表示禁止续期" />
+            </label>
             <input id="settingsMaxRenewTimes" v-model="quota.maxRenewTimes" type="number" min="0" :disabled="quotaSaving" :class="fieldClass" @input="markQuotaDirty" />
           </div>
         </div>
@@ -199,24 +225,41 @@ const ghostBtnClass = 'inline-flex h-8 items-center justify-center rounded-[10px
         </div>
 
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <label class="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800">
-            <input v-model="traffic.enabled" type="checkbox" class="rounded border-slate-300" :disabled="trafficSaving || !trafficStorageReady" @change="markTrafficDirty" />
-            启用能力
-          </label>
-          <label class="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800">
-            <input v-model="traffic.defaultCapture" type="checkbox" class="rounded border-slate-300" :disabled="trafficSaving" @change="markTrafficDirty" />
-            新建默认抓包
-          </label>
+          <ToggleOption
+            layout="card"
+            label="启用能力"
+            description="允许靶机挂载抓包"
+            :model-value="traffic.enabled"
+            :disabled="trafficSaving || !trafficStorageReady"
+            @update:modelValue="traffic.enabled = $event; markTrafficDirty()"
+          />
+          <ToggleOption
+            layout="card"
+            label="新建默认抓包"
+            description="新建靶机时自动开始"
+            :model-value="traffic.defaultCapture"
+            :disabled="trafficSaving"
+            @update:modelValue="traffic.defaultCapture = $event; markTrafficDirty()"
+          />
           <div>
-            <label :class="labelClass">保留（小时）</label>
+            <label :class="labelClass">
+              保留（小时）
+              <InfoTooltip text="pcap 保留时长；超时文件会被清理。0 表示按其他配额规则处理" />
+            </label>
             <input v-model="traffic.retentionHours" type="number" min="0" :disabled="trafficSaving" :class="fieldClass" @input="markTrafficDirty" />
           </div>
           <div>
-            <label :class="labelClass">配额（MB）</label>
+            <label :class="labelClass">
+              配额（MB）
+              <InfoTooltip text="单靶机抓包总容量上限；超出后按轮转策略丢弃旧文件" />
+            </label>
             <input v-model="traffic.quotaMb" type="number" min="0" :disabled="trafficSaving" :class="fieldClass" @input="markTrafficDirty" />
           </div>
           <div class="sm:col-span-2">
-            <label :class="labelClass">BPF 过滤</label>
+            <label :class="labelClass">
+              BPF 过滤
+              <InfoTooltip text="传给 tcpdump 的过滤表达式；留空抓取全部流量，例如 not port 22" />
+            </label>
             <input v-model="traffic.filter" type="text" placeholder="留空=全部，如 not port 22" :disabled="trafficSaving" :class="[fieldClass, 'font-mono']" @input="markTrafficDirty" />
           </div>
         </div>
@@ -250,14 +293,20 @@ const ghostBtnClass = 'inline-flex h-8 items-center justify-center rounded-[10px
         <p class="mb-2 text-[11px] font-medium uppercase tracking-wider text-slate-400">Compose</p>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label :class="labelClass">策略</label>
+            <label :class="labelClass">
+              策略
+              <InfoTooltip text="ctf 允许特权/宿主机挂载等高危项；strict 直接拒绝" />
+            </label>
             <select v-model="compose.policy" :disabled="composeSaving" :class="fieldClass" @change="markComposeDirty">
               <option value="ctf">ctf（允许高危）</option>
               <option value="strict">strict（拒绝高危）</option>
             </select>
           </div>
           <div>
-            <label :class="labelClass">未知字段</label>
+            <label :class="labelClass">
+              未知字段
+              <InfoTooltip text="遇到永久不支持的 Compose 字段时：warn 仅提示，error 阻断创建" />
+            </label>
             <select v-model="compose.unsupported" :disabled="composeSaving" :class="fieldClass" @change="markComposeDirty">
               <option value="warn">warn</option>
               <option value="error">error</option>
@@ -270,15 +319,24 @@ const ghostBtnClass = 'inline-flex h-8 items-center justify-center rounded-[10px
         <p class="mb-2 text-[11px] font-medium uppercase tracking-wider text-slate-400">限流 / 会话</p>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
-            <label :class="labelClass">全局限流</label>
+            <label :class="labelClass">
+              全局限流
+              <InfoTooltip text="每分钟允许的 API 请求数（按基线 60 等比缩放）" />
+            </label>
             <input v-model="security.rateLimitPerMin" type="number" min="1" :disabled="securitySaving" :class="fieldClass" @input="markSecurityDirty" />
           </div>
           <div>
-            <label :class="labelClass">认证失败限流</label>
+            <label :class="labelClass">
+              认证失败限流
+              <InfoTooltip text="每分钟允许的登录/鉴权失败次数，超出后暂时拒绝" />
+            </label>
             <input v-model="security.authFailureLimitPerMin" type="number" min="1" :disabled="securitySaving" :class="fieldClass" @input="markSecurityDirty" />
           </div>
           <div>
-            <label :class="labelClass">会话 TTL（秒）</label>
+            <label :class="labelClass">
+              会话 TTL（秒）
+              <InfoTooltip text="WebUI 登录会话的空闲/存活上限，到期需重新登录" />
+            </label>
             <input v-model="security.sessionTtlSec" type="number" min="60" :disabled="securitySaving" :class="fieldClass" @input="markSecurityDirty" />
           </div>
         </div>

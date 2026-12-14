@@ -9,7 +9,7 @@
 | Dockerfile 构建启动 | `services/container/builder.py`、`single_container.py` | `POST /containers` | 创建 → 目录选择 |
 | 构建镜像复用开关 | `image_workflow.py`、`ALLOW_BUILD_IMAGE_REUSE` | `GET/PUT /settings/image-source` | 配置 → 镜像源 |
 | 镜像直接启动 | `services/container/image_workflow.py` | `POST /containers`（`image`） | 创建 → 镜像 |
-| Compose 单/多 service | `compose.py`、`port_manager.py` | `POST /containers`；无 `image:` 时路径+service 派生 | 创建 → 目录选择 |
+| Compose 单/多 service | `compose.py`、`port_manager.py` | `POST /containers`；无 `image:` 时 `{leaf}-{service}-{hash}` | 创建 → 目录选择 |
 | Compose 变量替换 | `compose_env.py` | `${VAR}` 解析，三种 FLAG 模式 | 创建 → 环境变量 |
 | Compose 策略校验 | `compose_policy.py` | `COMPOSE_POLICY=ctf/strict` | 错误提示 |
 | 受管子网分配 | `network_pool.py` | `COMPOSE_MANAGED_SUBNET_POOL/PREFIX` | 配置 → 网络地址池 |

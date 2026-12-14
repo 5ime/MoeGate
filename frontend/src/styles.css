@@ -37,13 +37,48 @@
 }
 
 @layer components {
-  /* 通用外观：布局间距（mb-2 / mt-3 等）由使用处自行叠加 */
   .panel-card {
     @apply rounded-xl border border-slate-200 p-5 md:p-6;
   }
 
+  .panel-card-title {
+    @apply mb-4 flex items-center gap-2 text-sm font-semibold tracking-tight text-slate-900;
+  }
+
+  .optional-badge {
+    @apply rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-500;
+  }
+
   .field-label {
-    @apply block text-xs font-medium text-slate-600;
+    @apply flex min-h-4 items-center gap-1.5 text-xs font-medium text-slate-600;
+  }
+
+  .field-input {
+    @apply w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 disabled:cursor-not-allowed disabled:opacity-55;
+  }
+
+  .field-select {
+    @apply field-input appearance-none pr-10;
+  }
+
+  .field-select-chevron {
+    @apply pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3 text-slate-500;
+  }
+
+  .segmented-track {
+    @apply relative flex gap-0 rounded-xl border border-slate-200 bg-slate-50 p-1;
+  }
+
+  .segmented-thumb {
+    @apply pointer-events-none absolute bottom-1 left-1 top-1 w-[calc(50%-4px)] rounded-lg border border-slate-200 bg-white shadow-[0_1px_3px_rgba(0,0,0,0.06)] transition-transform duration-200;
+  }
+
+  .segmented-btn {
+    @apply relative z-10 flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-transparent py-2 text-sm font-medium text-slate-500 transition hover:text-slate-700;
+  }
+
+  .segmented-btn-active {
+    @apply text-slate-900;
   }
 
   .count-badge {

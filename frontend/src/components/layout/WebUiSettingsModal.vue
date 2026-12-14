@@ -3,6 +3,7 @@ import { ref, watch } from 'vue';
 import BaseModal from '../BaseModal.vue';
 import SectionCard from '../ui/SectionCard.vue';
 import ModalFooterActions from '../ui/ModalFooterActions.vue';
+import InfoTooltip from '../ui/InfoTooltip.vue';
 import { FIELD_INPUT_CLASS as fieldClass } from '../../utils/formStyles';
 
 const props = defineProps({
@@ -58,7 +59,10 @@ function generateApiKey() {
       <SectionCard title="连接与刷新" description="前后端分离时填写 API Base；留空使用当前站点。">
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label for="apiBaseInput" class="field-label">API Base</label>
+            <label for="apiBaseInput" class="field-label">
+              API Base
+              <InfoTooltip text="前后端分离时填写后端地址；留空则使用当前站点同源" />
+            </label>
             <input
               id="apiBaseInput"
               :value="apiBase"
@@ -70,7 +74,10 @@ function generateApiKey() {
             />
           </div>
           <div>
-            <label for="pollIntervalInput" class="field-label">刷新间隔（秒）</label>
+            <label for="pollIntervalInput" class="field-label">
+              刷新间隔（秒）
+              <InfoTooltip text="列表与状态的轮询间隔；留空恢复默认值" />
+            </label>
             <input
               id="pollIntervalInput"
               :value="pollSec"

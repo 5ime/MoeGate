@@ -1,6 +1,7 @@
 <script setup>
 import BaseModal from '../BaseModal.vue';
 import ModalFooterActions from '../ui/ModalFooterActions.vue';
+import InfoTooltip from '../ui/InfoTooltip.vue';
 import { FIELD_INPUT_CLASS as fieldClass } from '../../utils/formStyles';
 
 const props = defineProps({
@@ -37,13 +38,13 @@ function updateField(field, event) {
   >
     <div class="space-y-4">
       <div class="rounded-2xl border border-slate-200 bg-white p-4">
-        <div class="mb-3">
-          <p class="text-xs font-semibold tracking-tight text-slate-900">端口与类型</p>
-          <p class="mt-1 text-xs text-slate-500">修改后会更新对应代理配置。</p>
-        </div>
+        <p class="mb-3 text-xs font-semibold tracking-tight text-slate-900">端口与类型</p>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
-            <label for="editFrpType" class="field-label">类型</label>
+            <label for="editFrpType" class="field-label">
+              类型
+              <InfoTooltip text="tcp/udp 走端口转发；http/https 可配合域名做虚拟主机" />
+            </label>
             <input
               id="editFrpType"
               :value="type"
@@ -55,7 +56,10 @@ function updateField(field, event) {
             />
           </div>
           <div>
-            <label for="editFrpLocalPort" class="field-label">本地端口</label>
+            <label for="editFrpLocalPort" class="field-label">
+              本地端口
+              <InfoTooltip text="本机（或容器映射后）对外提供服务的端口" />
+            </label>
             <input
               id="editFrpLocalPort"
               :value="localPort"
@@ -68,7 +72,10 @@ function updateField(field, event) {
             />
           </div>
           <div>
-            <label for="editFrpRemotePort" class="field-label">远程端口</label>
+            <label for="editFrpRemotePort" class="field-label">
+              远程端口
+              <InfoTooltip text="frps 对外暴露的端口" />
+            </label>
             <input
               id="editFrpRemotePort"
               :value="remotePort"
@@ -85,10 +92,11 @@ function updateField(field, event) {
       </div>
 
       <div v-show="['http','https'].includes(String(type || '').toLowerCase())" class="rounded-2xl border border-slate-200 bg-white p-4">
-        <div class="mb-3">
-          <p class="text-xs font-semibold tracking-tight text-slate-900">域名</p>
-        </div>
-        <label for="editFrpDomain" class="field-label">域名</label>
+        <p class="mb-3 text-xs font-semibold tracking-tight text-slate-900">域名</p>
+        <label for="editFrpDomain" class="field-label">
+          域名
+          <InfoTooltip text="自定义访问域名，需与 frps 域名后缀/证书配置匹配" />
+        </label>
         <input
           id="editFrpDomain"
           :value="domain"

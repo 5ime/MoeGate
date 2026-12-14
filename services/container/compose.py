@@ -52,16 +52,11 @@ _COMPOSE_IMAGE_INVALID_RE = re.compile(r"[^a-z0-9._-]+")
 _COMPOSE_IMAGE_MULTI_SEP_RE = re.compile(r"-{2,}")
 
 
-def _sanitize_compose_image_name(raw: str) -> str:
+def _sanitize_compose_image_token(raw: str, *, fallback: str = "compose") -> str:
     text = str(raw or "").strip().lower().replace("\\", "/").replace("/", "-").replace(".", "-")
     text = _COMPOSE_IMAGE_INVALID_RE.sub("-", text)
-    text = _COMPOSE_IMAGE_MULTI_SEP_RE.sub("-", text).strip(".-") or "compose-image"
-    if len(text) <= _COMPOSE_DEFAULT_IMAGE_MAX_LEN:
-        return text
-    digest = hashlib.sha1(text.encode("utf-8"), usedforsecurity=False).hexdigest()[:8]
-    keep = _COMPOSE_DEFAULT_IMAGE_MAX_LEN - 1 - len(digest)
-    prefix = text[:keep].rstrip(".-") or "compose"
-    return f"{prefix}-{digest}"
+    text = _COMPOSE_IMAGE_MULTI_SEP_RE.sub("-", text).strip(".-")
+    return text or fallback
 
 
 def _compose_project_relpath(compose_path: str) -> str:
@@ -79,11 +74,24 @@ def _compose_project_relpath(compose_path: str) -> str:
     return rel.replace("\\", "/")
 
 
+def _default_compose_image_name(compose_path: str, service_name: str) -> str:
+    """末级目录 + service + relpath 短 hash：可读且跨路径不撞名。"""
+    rel = _compose_project_relpath(compose_path)
+    digest = hashlib.sha1(rel.encode("utf-8"), usedforsecurity=False).hexdigest()[:8]
+    leaf = _sanitize_compose_image_token(rel.rsplit("/", 1)[-1])
+    service = _sanitize_compose_image_token(service_name, fallback="service")
+    body = leaf if leaf == service else f"{leaf}-{service}"
+    max_body = _COMPOSE_DEFAULT_IMAGE_MAX_LEN - 1 - len(digest)
+    if len(body) > max_body:
+        body = body[:max_body].rstrip(".-") or "compose"
+    return f"{body}-{digest}"
+
+
 def _resolve_compose_service_image(compose_path: str, service_name: str, service: Dict[str, Any]) -> str:
     explicit = service.get("image")
     if explicit is not None and str(explicit).strip():
         return str(explicit).strip()
-    return _sanitize_compose_image_name(f"{_compose_project_relpath(compose_path)}-{service_name}")
+    return _default_compose_image_name(compose_path, service_name)
 
 
 def _resolve_and_validate_compose_build(compose_path: str, build_spec) -> Tuple[str, Optional[str]]:

@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue';
+import InfoTooltip from './ui/InfoTooltip.vue';
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
@@ -29,9 +30,13 @@ function onValidate() {
 
 <template>
   <div>
-    <div class="mb-2 flex flex-wrap items-center justify-between gap-3" v-if="$slots.header || validateText">
-      <div v-if="$slots.header">
-        <slot name="header" />
+    <div
+      v-if="$slots.header || validateText || helperText"
+      class="mb-2 flex flex-wrap items-center justify-between gap-3"
+    >
+      <div v-if="$slots.header || helperText" class="flex min-w-0 items-center gap-1.5">
+        <div v-if="$slots.header" class="min-w-0"><slot name="header" /></div>
+        <InfoTooltip v-if="helperText" :text="helperText" />
       </div>
       <button
         v-if="validateText"
@@ -53,8 +58,6 @@ function onValidate() {
       :placeholder="placeholder"
       @input="onInput"
     ></textarea>
-
-    <p v-if="helperText" class="mt-2 text-xs leading-relaxed text-slate-500">{{ helperText }}</p>
   </div>
 </template>
 

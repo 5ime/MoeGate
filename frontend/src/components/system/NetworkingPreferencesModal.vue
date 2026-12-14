@@ -2,6 +2,7 @@
 import BaseModal from '../BaseModal.vue';
 import SectionCard from '../ui/SectionCard.vue';
 import ModalFooterActions from '../ui/ModalFooterActions.vue';
+import InfoTooltip from '../ui/InfoTooltip.vue';
 import { FIELD_INPUT_CLASS as fieldClass } from '../../utils/formStyles';
 
 defineProps({
@@ -35,7 +36,10 @@ function updateField(field, event) {
     <SectionCard title="地址分配" description="Compose 项目从该池划分子网；单容器手填 network 不受影响。">
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
-          <label for="composeSubnetPoolInput" class="field-label">地址池</label>
+          <label for="composeSubnetPoolInput" class="field-label">
+            地址池
+            <InfoTooltip text="Compose 项目从此 CIDR 池划分子网，例如 172.30.0.0/16" />
+          </label>
           <input
             id="composeSubnetPoolInput"
             :value="composeManagedSubnetPool"
@@ -47,7 +51,10 @@ function updateField(field, event) {
           />
         </div>
         <div>
-          <label for="composeSubnetPrefixInput" class="field-label">项目子网前缀</label>
+          <label for="composeSubnetPrefixInput" class="field-label">
+            项目子网前缀
+            <InfoTooltip text="如 24 表示每个项目分配 /24；数值越大，子网越小" />
+          </label>
           <input
             id="composeSubnetPrefixInput"
             :value="composeManagedSubnetPrefix"
@@ -60,7 +67,6 @@ function updateField(field, event) {
           />
         </div>
       </div>
-      <p class="mt-1.5 text-[11px] leading-4 text-slate-500">24 表示默认 /24；数值越大，单个项目子网越小。</p>
     </SectionCard>
 
     <template #footer>

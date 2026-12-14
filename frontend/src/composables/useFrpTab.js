@@ -105,10 +105,10 @@ export function useFrpTab() {
     }
   }
 
-  async function applySwitch(event) {
+  async function applySwitch(enabled) {
     switchSaving.value = true;
     try {
-      await frpStore.saveFrpSettings(!!event.target.checked);
+      await frpStore.saveFrpSettings(!!enabled);
       uiStore.showMessage('FRP 开关已更新', 'success');
       await refresh();
     } catch (error) {

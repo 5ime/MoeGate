@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import BaseModal from '../BaseModal.vue';
+import InfoTooltip from '../ui/InfoTooltip.vue';
 import { streamSSE } from '../../api/client';
 
 const props = defineProps({
@@ -129,10 +130,10 @@ async function startStream(body) {
     <div class="space-y-3">
       <div class="rounded-2xl border border-slate-200 bg-white p-4">
         <div class="mb-3 flex items-center justify-between gap-3">
-          <div>
-            <p class="text-xs font-semibold tracking-tight text-slate-900">拉取输出</p>
-            <p class="mt-1 text-xs text-slate-500">用于观察镜像下载层状态与最终完成结果。</p>
-          </div>
+          <p class="inline-flex items-center gap-1.5 text-xs font-semibold tracking-tight text-slate-900">
+            拉取输出
+            <InfoTooltip text="用于观察镜像下载层状态与最终结果" />
+          </p>
           <span
             class="rounded-full border px-2 py-0.5 text-[11px] font-medium"
             :class="status === 'success' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : status === 'error' ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-slate-200 bg-slate-50 text-slate-600'"

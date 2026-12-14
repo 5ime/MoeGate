@@ -2,6 +2,7 @@
 import BaseModal from '../BaseModal.vue';
 import SectionCard from '../ui/SectionCard.vue';
 import ModalFooterActions from '../ui/ModalFooterActions.vue';
+import InfoTooltip from '../ui/InfoTooltip.vue';
 import { FIELD_INPUT_CLASS as fieldClass } from '../../utils/formStyles';
 
 defineProps({
@@ -101,7 +102,10 @@ function updateField(field, event) {
             />
           </div>
           <div>
-            <label for="registryPasswordInput" class="field-label">密码</label>
+            <label for="registryPasswordInput" class="field-label">
+              密码
+              <InfoTooltip v-if="passwordHint" :text="passwordHint" />
+            </label>
             <input
               id="registryPasswordInput"
               :value="password"
@@ -109,10 +113,9 @@ function updateField(field, event) {
               autocomplete="new-password"
               :disabled="saving"
               :class="fieldClass"
-              :placeholder="passwordHint || '仓库密码'"
+              placeholder="仓库密码"
               @input="updateField('password', $event)"
             />
-            <p v-if="passwordHint" class="mt-1.5 text-[11px] text-slate-500">{{ passwordHint }}</p>
           </div>
           <div class="sm:col-span-2">
             <label for="registryRemarkInput" class="field-label">备注</label>

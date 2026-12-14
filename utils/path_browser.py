@@ -22,25 +22,81 @@ def _rel(path: Path, base: Path) -> Optional[str]:
         return None
 
 
-def _markers(directory: Path) -> Dict[str, bool]:
+def _dir_meta(directory: Path) -> Dict[str, bool]:
+    has_compose = False
+    has_dockerfile = False
+    has_children = False
     try:
-        names = {p.name for p in directory.iterdir()}
+        for child in directory.iterdir():
+            name = child.name
+            if name in _COMPOSE:
+                has_compose = True
+            elif name in _DOCKERFILE:
+                has_dockerfile = True
+            if (
+                not has_children
+                and name not in _SKIP
+                and not name.startswith(".")
+                and child.is_dir()
+            ):
+                has_children = True
     except OSError:
-        names = set()
+        pass
     return {
-        "has_compose": any(n in names for n in _COMPOSE),
-        "has_dockerfile": any(n in names for n in _DOCKERFILE),
+        "has_compose": has_compose,
+        "has_dockerfile": has_dockerfile,
+        "deployable": has_compose or has_dockerfile,
+        "has_children": has_children,
     }
 
 
 def _entry(child: Path, resolved: Path, rel: str) -> Dict[str, Any]:
-    markers = _markers(resolved)
+    meta = _dir_meta(resolved)
     return {
         "name": child.name,
         "path": str(resolved),
         "relative_path": rel,
-        **markers,
-        "deployable": markers["has_compose"] or markers["has_dockerfile"],
+        **meta,
+    }
+
+
+def _crumbs(relative_path: str) -> List[Dict[str, str]]:
+    items = [{"name": "根目录", "relative_path": ""}]
+    if not relative_path:
+        return items
+    acc = ""
+    for part in relative_path.split("/"):
+        if not part:
+            continue
+        acc = f"{acc}/{part}" if acc else part
+        items.append({"name": part, "relative_path": acc})
+    return items
+
+
+def _payload(
+    *,
+    base: Path,
+    current: Path,
+    relative_path: str,
+    directories: List[Dict[str, Any]],
+    query: str = "",
+    truncated: bool = False,
+) -> Dict[str, Any]:
+    meta = _dir_meta(current) if not query else {
+        "has_compose": False,
+        "has_dockerfile": False,
+        "deployable": False,
+        "has_children": True,
+    }
+    return {
+        "base_dir": str(base),
+        "path": str(current),
+        "relative_path": relative_path,
+        "crumbs": [] if query else _crumbs(relative_path),
+        "query": query,
+        "directories": directories,
+        "truncated": truncated,
+        **meta,
     }
 
 
@@ -77,15 +133,14 @@ def _search_directories(base: Path, query: str, *, max_entries: int = 50, max_vi
             break
 
     entries.sort(key=lambda item: (not item["deployable"], item["relative_path"].lower()))
-    return {
-        "base_dir": str(base),
-        "path": str(base),
-        "relative_path": "",
-        "parent_relative_path": None,
-        "query": query,
-        "directories": entries,
-        "truncated": truncated,
-    }
+    return _payload(
+        base=base,
+        current=base,
+        relative_path="",
+        directories=entries,
+        query=query,
+        truncated=truncated,
+    )
 
 
 def list_allowed_directories(relative: str = "", *, query: str = "", max_entries: int = 200) -> Dict[str, Any]:
@@ -127,12 +182,10 @@ def list_allowed_directories(relative: str = "", *, query: str = "", max_entries
             continue
         entries.append(_entry(child, resolved, rel))
 
-    return {
-        "base_dir": str(base),
-        "path": str(current),
-        "relative_path": relative_path,
-        "parent_relative_path": (_rel(current.parent, base) if relative_path else None),
-        "query": "",
-        "directories": entries,
-        "truncated": len(entries) >= max_entries,
-    }
+    return _payload(
+        base=base,
+        current=current,
+        relative_path=relative_path or "",
+        directories=entries,
+        truncated=len(entries) >= max_entries,
+    )

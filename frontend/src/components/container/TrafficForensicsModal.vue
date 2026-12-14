@@ -213,7 +213,11 @@ watch(
             </div>
           </SectionCard>
 
-          <SectionCard v-if="parsed.http_requests?.length" title="请求时间线">
+          <SectionCard
+            v-if="parsed.http_requests?.length"
+            title="请求时间线"
+            description="仅展示明文 HTTP 的请求行；HTTPS 只能看到加密字节。"
+          >
             <div class="max-h-[320px] overflow-y-auto rounded-lg border border-slate-100">
               <table class="w-full text-left text-xs">
                 <thead class="sticky top-0 bg-slate-50/95 text-[11px] uppercase tracking-wider text-slate-500">
@@ -236,9 +240,6 @@ watch(
                 </tbody>
               </table>
             </div>
-            <p class="mt-2 text-[11px] text-slate-500">
-              仅展示明文 HTTP 的请求行；HTTPS 只能看到加密字节。
-            </p>
           </SectionCard>
         </template>
       </template>

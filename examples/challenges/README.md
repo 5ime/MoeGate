@@ -6,7 +6,7 @@
 |------|------|
 | [dockerfile-flag](./dockerfile-flag) | 单 Dockerfile + FLAG；可用 API `tag` 做构建复用 |
 | [compose-explicit-image](./compose-explicit-image) | 单 service Compose + `build` + **显式 `image:`**（推荐） |
-| [compose-shared-flag](./compose-shared-flag) | 双 service 共享 FLAG（模式 3）；未写 `image:`，走路径+service 派生 tag |
+| [compose-shared-flag](./compose-shared-flag) | 双 service 共享 FLAG（模式 3）；未写 `image:` 时自动派生本地 tag |
 
 拷入 `ALLOWED_BASE_DIR` 后创建。Compose 类模板的 `path` 指向其 `docker/` 目录。
 

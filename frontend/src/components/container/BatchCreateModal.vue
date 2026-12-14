@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from 'vue';
 import BaseModal from '../BaseModal.vue';
 import SectionCard from '../ui/SectionCard.vue';
 import ModalFooterActions from '../ui/ModalFooterActions.vue';
+import InfoTooltip from '../ui/InfoTooltip.vue';
 import { FIELD_INPUT_CLASS as fieldClass } from '../../utils/formStyles';
 import { createContainer } from '../../stores/containersStore';
 
@@ -123,10 +124,16 @@ function close() {
     @close="close"
   >
     <div class="space-y-4">
-      <SectionCard title="创建参数" description="每个实例独立分配端口与 UUID，数量受最大容器数限制。">
+      <SectionCard
+        title="创建参数"
+        :description="`每个实例独立分配端口与 UUID；单次最多 ${MAX_BATCH} 台，且受平台配额限制。`"
+      >
         <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
           <div class="md:col-span-1">
-            <label for="batchImage" class="field-label">镜像</label>
+            <label for="batchImage" class="field-label">
+              镜像
+              <InfoTooltip text="仅支持镜像模式；本地不存在时先拉取；单台失败不中断整批" />
+            </label>
             <input
               id="batchImage"
               v-model="form.image"
@@ -137,7 +144,10 @@ function close() {
             />
           </div>
           <div>
-            <label for="batchCount" class="field-label">数量</label>
+            <label for="batchCount" class="field-label">
+              数量
+              <InfoTooltip :text="`单次最多 ${MAX_BATCH} 台，且受平台最大容器数限制`" />
+            </label>
             <input
               id="batchCount"
               v-model.number="form.count"
@@ -149,7 +159,10 @@ function close() {
             />
           </div>
           <div>
-            <label for="batchMaxTime" class="field-label">运行时长（秒）</label>
+            <label for="batchMaxTime" class="field-label">
+              运行时长（秒）
+              <InfoTooltip text="每台实例独立计时，到期后自动销毁" />
+            </label>
             <input
               id="batchMaxTime"
               v-model.number="form.maxTime"
@@ -160,9 +173,6 @@ function close() {
             />
           </div>
         </div>
-        <p class="mt-3 text-[11px] leading-5 text-slate-500">
-          单次最多 {{ MAX_BATCH }} 台。镜像不存在时会先拉取，进度按台数推进，不会中断整批。
-        </p>
       </SectionCard>
 
       <SectionCard v-if="running || results.length" title="执行进度">

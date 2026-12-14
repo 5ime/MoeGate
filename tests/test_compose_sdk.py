@@ -1,4 +1,5 @@
 """Compose SDK 编排：策略、volumes、depends_on 回归测试。"""
+import hashlib
 import os
 
 import pytest
@@ -27,13 +28,14 @@ def allowed_base(tmp_path, monkeypatch):
     return base_dir, project_dir
 
 
-def test_compose_default_image_is_path_plus_service_sanitized(allowed_base):
+def test_compose_default_image_is_leaf_service_and_path_hash(allowed_base):
     base_dir, _project_dir = allowed_base
     compose_path = str(base_dir / "vulhub" / "CVE-2026-33032" / "docker" / "docker-compose.yml")
     os.makedirs(os.path.dirname(compose_path), exist_ok=True)
     open(compose_path, "w", encoding="utf-8").close()
+    # leaf=docker, service=pwn-stack, hash(relpath=vulhub/CVE-2026-33032/docker)
     assert _resolve_compose_service_image(compose_path, "pwn-stack", {}) == (
-        "vulhub-cve-2026-33032-docker-pwn-stack"
+        "docker-pwn-stack-f66de18b"
     )
 
 
@@ -48,8 +50,27 @@ def test_compose_explicit_image_kept_and_services_differ(allowed_base):
     ) == "custom/web:1.0"
     web = _resolve_compose_service_image(compose_path, "web", {})
     db = _resolve_compose_service_image(compose_path, "db", {})
-    assert web == "labs-moesec-web"
-    assert db == "labs-moesec-db"
+    # leaf=moesec, hash(relpath=labs/moesec)；同 leaf 不同 service 可区分，同名目录靠 hash 防撞
+    assert web == "moesec-web-4d81ff30"
+    assert db == "moesec-db-4d81ff30"
+
+
+def test_compose_default_image_dedupes_leaf_eq_service_and_hashes_differ(allowed_base):
+    base_dir, _project_dir = allowed_base
+    path_a = str(base_dir / "web-rce" / "web-ezphp" / "docker-compose.yml")
+    path_b = str(base_dir / "other" / "web-ezphp" / "docker-compose.yml")
+    for compose_path in (path_a, path_b):
+        os.makedirs(os.path.dirname(compose_path), exist_ok=True)
+        open(compose_path, "w", encoding="utf-8").close()
+
+    a = _resolve_compose_service_image(path_a, "web-ezphp", {})
+    b = _resolve_compose_service_image(path_b, "web-ezphp", {})
+    hash_a = hashlib.sha1(b"web-rce/web-ezphp").hexdigest()[:8]
+    hash_b = hashlib.sha1(b"other/web-ezphp").hexdigest()[:8]
+    # leaf == service 时不重复拼接；同名末级目录靠 relpath hash 区分
+    assert a == f"web-ezphp-{hash_a}"
+    assert b == f"web-ezphp-{hash_b}"
+    assert a != b
 
 
 def test_shared_flag_warning_only_for_multi_service_missing_flag():
