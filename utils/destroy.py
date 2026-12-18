@@ -399,8 +399,11 @@ def destroy_container(container_id: str, delete_image: bool = False):
               返回 False 时调用方不能当作销毁成功，
               否则会以为容器已消失而继续清理项目网络、释放名额。
     """
+    from core import metrics
+
     log_func = logger.debug
     log_func("正在销毁容器 %s...", container_id)
+    started_at = time.perf_counter()
 
     # 先摘掉共享 netns 的取证 sidecar，避免它拖住网络命名空间。
     # 不能只在 ENABLE_TRAFFIC_CAPTURE=true 时执行：能力关闭后已有 tap 仍需清理，
@@ -560,6 +563,18 @@ def destroy_container(container_id: str, delete_image: bool = False):
             )
         except Exception as exc:  # 通知异常不能影响销毁结果
             logger.debug("销毁事件通知失败: %s", exc)
+
+    try:
+        from utils.ownership_store import clear_owner_override
+
+        clear_owner_override(container_id)
+    except Exception as exc:
+        logger.debug("清理归属覆盖失败: %s", exc)
+
+    metrics.observe("moegate_container_destroy_seconds", time.perf_counter() - started_at)
+    metrics.inc("moegate_container_destroy_total", result="success" if ok else "failure")
+    if not ok:
+        metrics.inc("moegate_container_destroy_failures_total")
 
     return ok, image_result
 

@@ -5,10 +5,11 @@ import os
 import platform
 import time
 
-from flask import Blueprint
+from flask import Blueprint, request
 
 from config import config
 from core.responses import error, success
+from core.route_helpers import handle_service_call
 from middleware import rate_limit, require_api_key
 from utils.alerts import collect_runtime_snapshot, send_alert_message
 from utils.static_assets import load_static_build_info
@@ -121,3 +122,21 @@ def trigger_test_alert():
     except Exception as exc:
         logger.warning("告警测试触发失败: %s", exc)
         return error("告警测试触发失败", 500)
+
+
+@bp.route("/audit/events", methods=["GET"])
+@require_api_key
+@rate_limit(max_per_min=30)
+def get_audit_events():
+    """查询最近审计事件（需配置 AUDIT_LOG_FILE）。"""
+    from services.audit_query import query_audit_events
+
+    try:
+        limit = int(request.args.get("limit") or 100)
+    except (TypeError, ValueError):
+        limit = 100
+    contains = request.args.get("q") or request.args.get("contains")
+    return handle_service_call(
+        lambda: query_audit_events(limit=limit, contains=contains),
+        "获取审计事件成功",
+    )
