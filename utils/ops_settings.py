@@ -129,6 +129,7 @@ def build_compose_policy_settings_data() -> Dict[str, object]:
     return {
         "policy": str(getattr(config, "COMPOSE_POLICY", "ctf") or "ctf"),
         "unsupported": str(getattr(config, "COMPOSE_UNSUPPORTED", "warn") or "warn"),
+        "dependency_wait_sec": int(getattr(config, "COMPOSE_DEPENDENCY_WAIT_SEC", 20) or 0),
     }
 
 
@@ -155,6 +156,16 @@ def parse_compose_policy_update(
             return "字段 unsupported 仅支持 warn 或 error", None
         values["unsupported"] = unsupported
 
+    if "dependency_wait_sec" in body:
+        raw = body["dependency_wait_sec"]
+        try:
+            wait_sec = int(raw)
+        except (TypeError, ValueError):
+            return "字段 dependency_wait_sec 必须为整数", None
+        if wait_sec < 0 or wait_sec > 300:
+            return "字段 dependency_wait_sec 须在 0-300 之间", None
+        values["dependency_wait_sec"] = wait_sec
+
     if not values:
         return "没有可更新的字段", None
     return None, values
@@ -166,6 +177,8 @@ def apply_compose_policy_update(values: Dict[str, object]) -> None:
         updates["COMPOSE_POLICY"] = str(values["policy"])
     if "unsupported" in values:
         updates["COMPOSE_UNSUPPORTED"] = str(values["unsupported"])
+    if "dependency_wait_sec" in values:
+        updates["COMPOSE_DEPENDENCY_WAIT_SEC"] = int(values["dependency_wait_sec"])
     runtime_store.set_many(updates)
 
 

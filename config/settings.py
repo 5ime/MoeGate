@@ -290,6 +290,9 @@ class AppConfig:
     # Compose 不支持字段的处理：warn（记录/API 提示）| error（拒绝启动）
     COMPOSE_UNSUPPORTED: str = os.getenv("COMPOSE_UNSUPPORTED", "warn").strip().lower() or "warn"
 
+    # Compose depends_on 后等待依赖进入 running 的秒数；0 关闭（仅保留启动顺序）
+    COMPOSE_DEPENDENCY_WAIT_SEC: int = _get_int_env("COMPOSE_DEPENDENCY_WAIT_SEC", 20)
+
     # 多实例共享 ALLOWED_BASE_DIR 时，通过文件锁协调容器名额预留
     ENABLE_SHARED_QUOTA: bool = _get_bool_env("ENABLE_SHARED_QUOTA", True)
 
@@ -514,6 +517,11 @@ class AppConfig:
 
         if self.COMPOSE_UNSUPPORTED not in ("warn", "error"):
             raise ValueError("COMPOSE_UNSUPPORTED 仅支持 warn 或 error")
+
+        if self.COMPOSE_DEPENDENCY_WAIT_SEC < 0:
+            raise ValueError("COMPOSE_DEPENDENCY_WAIT_SEC 不能为负数")
+        if self.COMPOSE_DEPENDENCY_WAIT_SEC > 300:
+            raise ValueError("COMPOSE_DEPENDENCY_WAIT_SEC 不应超过 300 秒")
 
         self._log_production_warnings()
 

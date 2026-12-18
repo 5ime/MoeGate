@@ -41,6 +41,29 @@ export async function createContainer(payload) {
   return result;
 }
 
+export async function submitBatchCreate(payload) {
+  return apiRequest('/containers/batch', {
+    method: 'POST',
+    body: payload,
+    timeoutMs: 30000,
+  });
+}
+
+export async function getBatchCreateJob(jobId) {
+  return apiRequest(`/containers/batch/${encodeURIComponent(jobId)}`, {
+    method: 'GET',
+    timeoutMs: 15000,
+  });
+}
+
+export async function cancelBatchCreateJob(jobId) {
+  return apiRequest(`/containers/batch/${encodeURIComponent(jobId)}/cancel`, {
+    method: 'POST',
+    body: {},
+    timeoutMs: 15000,
+  });
+}
+
 export async function loadContainerDetail(containerId) {
   const uiStore = useUiStore();
   const result = await apiRequest(`/containers/${encodeURIComponent(containerId)}`);

@@ -58,6 +58,11 @@ def _creation_meta() -> dict:
     }
 
 
+def _parse_delete_image_flag() -> bool:
+    raw = str(request.args.get("delete_image") or "").strip().lower()
+    return raw in {"1", "true", "yes", "on"}
+
+
 @bp.route("/containers", methods=["POST"])
 @require_api_key
 @validate_json()
@@ -109,6 +114,90 @@ def create_container_stream():
 def get_containers():
     """获取容器列表。"""
     return handle_service_call(list_containers, "获取容器列表成功")
+
+
+@bp.route("/containers/batch", methods=["POST"])
+@require_api_key
+@validate_json()
+@log_request("批量创建容器")
+@rate_limit(max_per_min=10)
+def create_containers_batch():
+    """提交后端批量创建任务。"""
+    from services.container.batch import submit_batch_create
+
+    dto = dict(g.json or {})
+    dto["_meta"] = _creation_meta()
+    return handle_service_call(
+        lambda: submit_batch_create(dto, app_config=config),
+        "批量创建任务已提交",
+        202,
+    )
+
+
+@bp.route("/containers/batch/<job_id>", methods=["GET"])
+@require_api_key
+@log_request("查询批量创建任务")
+@rate_limit(max_per_min=60)
+def get_containers_batch_job(job_id: str):
+    from services.container.batch import get_batch_job
+
+    return handle_service_call(lambda: get_batch_job(job_id), "获取批量任务成功")
+
+
+@bp.route("/containers/batch/<job_id>/cancel", methods=["POST"])
+@require_api_key
+@log_request("取消批量创建任务")
+@rate_limit(max_per_min=20)
+def cancel_containers_batch_job(job_id: str):
+    from services.container.batch import cancel_batch_job
+
+    return handle_service_call(lambda: cancel_batch_job(job_id), "已请求取消批量任务")
+
+
+@bp.route("/containers/orphans", methods=["GET"])
+@require_api_key
+@log_request("列出孤儿靶机")
+@rate_limit(max_per_min=30)
+def get_orphan_containers():
+    """列出无归属受管容器（管理员）。"""
+    from services.container.orphans import list_orphans
+
+    return handle_service_call(list_orphans, "获取孤儿靶机列表成功")
+
+
+@bp.route("/containers/orphans", methods=["DELETE"])
+@require_api_key
+@log_request("强制清理孤儿靶机")
+@rate_limit(max_per_min=10)
+def destroy_orphan_containers():
+    """强制异步销毁孤儿靶机（管理员）。"""
+    from services.container.orphans import destroy_orphans
+
+    try:
+        limit = int(request.args.get("limit") or 50)
+    except (TypeError, ValueError):
+        limit = 50
+    return handle_service_call(
+        lambda: destroy_orphans(delete_image=_parse_delete_image_flag(), limit=limit),
+        "孤儿靶机清理任务已提交",
+        202,
+    )
+
+
+@bp.route("/containers/orphans/<container_id>/claim", methods=["POST"])
+@require_api_key
+@log_request("认领孤儿靶机")
+@rate_limit(max_per_min=30)
+def claim_orphan_container(container_id: str):
+    """认领无归属靶机；scoped 调用方只能认领给自己。"""
+    from services.container.orphans import claim_orphan
+
+    body = request.get_json(silent=True) or {}
+    owner = body.get("owner") if isinstance(body, dict) else None
+    return handle_service_call(
+        lambda: claim_orphan(container_id, owner=owner),
+        "孤儿靶机认领成功",
+    )
 
 
 @bp.route("/containers/<container_id>", methods=["GET"])
@@ -168,11 +257,6 @@ def update_container(container_id: str):
     """重启容器。"""
     dto = {"container_id": container_id}
     return handle_service_call(restart_container, "容器重启成功", 200, dto)
-
-
-def _parse_delete_image_flag() -> bool:
-    raw = str(request.args.get("delete_image") or "").strip().lower()
-    return raw in {"1", "true", "yes", "on"}
 
 
 @bp.route("/containers/<container_id>", methods=["DELETE"])

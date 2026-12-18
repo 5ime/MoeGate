@@ -76,11 +76,5 @@ const {
       @close="showBatchModal = false"
       @created="onBatchCreated"
     />
-
-    <BatchCreateModal
-      :visible="showBatchModal"
-      @close="showBatchModal = false"
-      @created="onBatchCreated"
-    />
   </section>
 </template>

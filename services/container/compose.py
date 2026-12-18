@@ -3,6 +3,7 @@ import hashlib
 import logging
 import os
 import re
+import time
 import uuid
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
@@ -48,6 +49,37 @@ from utils.path_validator import validate_path
 logger = logging.getLogger(__name__)
 
 _COMPOSE_DEFAULT_IMAGE_MAX_LEN = 128
+
+
+def _wait_service_running(container, service_name: str, app_config: AppConfig) -> Optional[str]:
+    """按 depends_on 启动后等 running；不做 healthcheck，超时仅 warning。"""
+    timeout = int(getattr(app_config, "COMPOSE_DEPENDENCY_WAIT_SEC", 0) or 0)
+    if timeout <= 0:
+        return None
+
+    deadline = time.time() + timeout
+    last_status = "unknown"
+    while time.time() < deadline:
+        try:
+            container.reload()
+            last_status = str(getattr(container, "status", "") or "unknown")
+        except Exception as exc:
+            last_status = f"reload_error:{exc}"
+            time.sleep(0.4)
+            continue
+        if last_status == "running":
+            return None
+        if last_status in {"exited", "dead"}:
+            msg = f"Compose 服务 {service_name} 就绪等待期间变为 {last_status}，后续依赖可能尚未可用"
+            logger.warning(msg)
+            return msg
+        time.sleep(0.4)
+
+    msg = f"Compose 服务 {service_name} 在 {timeout}s 内未进入 running（最后状态: {last_status}）"
+    logger.warning(msg)
+    return msg
+
+
 _COMPOSE_IMAGE_INVALID_RE = re.compile(r"[^a-z0-9._-]+")
 _COMPOSE_IMAGE_MULTI_SEP_RE = re.compile(r"-{2,}")
 
@@ -236,6 +268,7 @@ def _iter_compose_start(
     max_port: Optional[int] = None,
     port_mappings: Optional[List[Tuple[str, int]]] = None,
     traffic_capture: Optional[bool] = None,
+    traffic_capture_services: Optional[List[str]] = None,
     streaming: bool = False,
 ) -> Iterator[Any]:
     """Compose 启动的唯一实现。
@@ -249,6 +282,8 @@ def _iter_compose_start(
     """
     if app_config is None:
         app_config = default_config
+
+    from services.container.tap import resolve_service_traffic_capture
 
     containers_to_start: List[Tuple[Any, str]] = []
     created_networks: List[str] = []
@@ -289,7 +324,11 @@ def _iter_compose_start(
             )
             service["_compose_project_id"] = compose_project_id
             service["_compose_service_name"] = name
-            service["_traffic_capture"] = traffic_capture
+            service["_traffic_capture"] = resolve_service_traffic_capture(
+                traffic_capture,
+                traffic_capture_services,
+                name,
+            )
 
             network_keys = _extract_service_network_keys(service)
             primary_network = compose_network_map.get(network_keys[0]) if network_keys else None
@@ -341,8 +380,13 @@ def _iter_compose_start(
                 creation_meta=meta,
             )
             containers_to_start.append((container, name))
+            wait_warning = _wait_service_running(container, name, app_config)
+            if wait_warning:
+                compose_warnings.append(wait_warning)
             if streaming:
                 yield f"[{name}] 容器已启动"
+                if wait_warning:
+                    yield f"[{name}] {wait_warning}"
 
         for container, service_name in containers_to_start:
             creation_meta = dict(meta or {})
@@ -412,6 +456,7 @@ def start_from_compose(
     max_port: Optional[int] = None,
     port_mappings: Optional[List[Tuple[str, int]]] = None,
     traffic_capture: Optional[bool] = None,
+    traffic_capture_services: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """从 Docker Compose 启动容器（同步）。"""
     result = None
@@ -429,6 +474,7 @@ def start_from_compose(
         max_port=max_port,
         port_mappings=port_mappings,
         traffic_capture=traffic_capture,
+        traffic_capture_services=traffic_capture_services,
     ):
         if isinstance(item, (dict, list)):
             result = item
@@ -449,6 +495,7 @@ def _start_from_compose_streaming(
     max_port: Optional[int] = None,
     port_mappings: Optional[List[Tuple[str, int]]] = None,
     traffic_capture: Optional[bool] = None,
+    traffic_capture_services: Optional[List[str]] = None,
 ):
     """从 Docker Compose 启动容器（流式版本）。"""
     yield from _iter_compose_start(
@@ -463,6 +510,7 @@ def _start_from_compose_streaming(
         max_port=max_port,
         port_mappings=port_mappings,
         traffic_capture=traffic_capture,
+        traffic_capture_services=traffic_capture_services,
         streaming=True,
     )
 
