@@ -153,8 +153,11 @@ def _owned_by_caller(container) -> bool:
     """容器是否属于当前调用者（未启用身份层时恒为 True）。"""
     if not identity.scope_active():
         return True
+    from utils.ownership_store import resolve_owner
+
     labels = ((getattr(container, "attrs", None) or {}).get("Config") or {}).get("Labels") or {}
-    return identity.owner_allowed(labels.get("moegate.owner"))
+    owner = resolve_owner(getattr(container, "id", "") or "", labels.get("moegate.owner"))
+    return identity.owner_allowed(owner)
 
 
 def _restart_traffic_tap(container) -> None:
