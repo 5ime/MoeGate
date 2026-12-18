@@ -58,6 +58,11 @@ const {
   openNetworking,
   openAlerts,
   confirmSignOutAll,
+  ticketIssuing,
+  ticketTtlSec,
+  issuedTicket,
+  issueLoginTicketLink,
+  copyIssuedLoginUrl,
   exportSettings,
   importSettingsFile,
 } = useSettingsTab();
@@ -291,7 +296,7 @@ const ghostBtnClass = 'inline-flex h-8 items-center justify-center rounded-[10px
         </template>
 
         <p class="mb-2 text-[11px] font-medium uppercase tracking-wider text-slate-400">Compose</p>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
             <label :class="labelClass">
               策略
@@ -311,6 +316,21 @@ const ghostBtnClass = 'inline-flex h-8 items-center justify-center rounded-[10px
               <option value="warn">warn</option>
               <option value="error">error</option>
             </select>
+          </div>
+          <div>
+            <label :class="labelClass">
+              依赖就绪等待（秒）
+              <InfoTooltip text="按 depends_on 启动后等待服务进入 running；0 关闭。不做 healthcheck，超时仅警告" />
+            </label>
+            <input
+              v-model="compose.dependencyWaitSec"
+              type="number"
+              min="0"
+              max="300"
+              :disabled="composeSaving"
+              :class="fieldClass"
+              @input="markComposeDirty"
+            />
           </div>
         </div>
         <SettingsSaveBar :dirty="composeDirty" hint="仅影响新 Compose 项目" :saving="composeSaving" :disabled="loading" label="保存策略" @save="saveCompose" />
@@ -396,9 +416,48 @@ const ghostBtnClass = 'inline-flex h-8 items-center justify-center rounded-[10px
         <template #header>
           <div class="w-full border-b border-slate-100 pb-3">
             <h3 class="text-base font-semibold tracking-tight text-slate-900">会话安全</h3>
-            <p class="mt-1 text-xs leading-5 text-slate-500">紧急吊销全部会话。</p>
+            <p class="mt-1 text-xs leading-5 text-slate-500">签发临时入口或紧急吊销全部会话。</p>
           </div>
         </template>
+
+        <div class="mb-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3.5">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div class="min-w-[12rem] flex-1">
+              <p class="text-xs font-semibold text-slate-900">一键登录票</p>
+              <p class="mt-0.5 text-[12px] text-slate-600">签发短时一次性链接，给值班临时管理入口；打开后自动兑换 Session。</p>
+              <label :class="labelClass" class="mt-2 inline-flex items-center gap-1.5">
+                有效期（秒）
+                <InfoTooltip text="范围 5–300；默认 60。链接只能使用一次。" />
+              </label>
+              <input
+                v-model="ticketTtlSec"
+                type="number"
+                min="5"
+                max="300"
+                :disabled="ticketIssuing || loading"
+                :class="fieldClass"
+              />
+            </div>
+            <button
+              type="button"
+              :class="ghostBtnClass"
+              :disabled="ticketIssuing || loading"
+              @click="issueLoginTicketLink"
+            >{{ ticketIssuing ? '签发中...' : '签发链接' }}</button>
+          </div>
+          <div v-if="issuedTicket?.login_url" class="mt-3 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <SettingsSummaryRow
+                label="有效"
+                :value="`${issuedTicket.expires_in} 秒`"
+              />
+              <button type="button" :class="ghostBtnClass" @click="copyIssuedLoginUrl">复制链接</button>
+            </div>
+            <p class="break-all rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-[11px] text-slate-800">
+              {{ issuedTicket.login_url }}
+            </p>
+          </div>
+        </div>
 
         <div class="rounded-xl border border-rose-200 bg-rose-50 p-3.5">
           <div class="flex flex-wrap items-center justify-between gap-2">

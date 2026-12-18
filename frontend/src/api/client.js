@@ -111,6 +111,13 @@ export async function exchangeLoginTicket(ticket) {
   return parseJsonResponse(response);
 }
 
+export async function issueLoginTicket({ ttlSec, panelBase } = {}) {
+  const body = {};
+  if (ttlSec != null) body.ttl_sec = Number(ttlSec);
+  if (panelBase) body.panel_base = String(panelBase);
+  return apiRequest('/auth/login-ticket', { method: 'POST', body });
+}
+
 export async function logoutSession() {
   const response = await fetch(`${getApiBase()}${API_PREFIX}/auth/logout`, {
     method: 'POST',

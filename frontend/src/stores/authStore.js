@@ -4,6 +4,7 @@ import {
   changeApiKeyPassword,
   checkSession,
   exchangeLoginTicket,
+  issueLoginTicket,
   loginWithCookie,
   logoutAllSessions,
   logoutSession,
@@ -66,6 +67,11 @@ export const useAuthStore = defineStore('auth', () => {
     sessionAuthenticated.value = true;
   }
 
+  async function createLoginTicket({ ttlSec, panelBase } = {}) {
+    const result = await issueLoginTicket({ ttlSec, panelBase });
+    return result?.data || null;
+  }
+
   function resetSessionData() {
     reset();
     useContainersStore().reset();
@@ -114,6 +120,7 @@ export const useAuthStore = defineStore('auth', () => {
     loadSessionInfo,
     login,
     loginWithTicket,
+    createLoginTicket,
     logout,
     logoutAll,
     changePassword,

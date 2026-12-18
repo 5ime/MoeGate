@@ -51,6 +51,7 @@ export const useSettingsStore = defineStore('settings', () => {
     composePolicy: {
       policy: 'ctf',
       unsupported: 'warn',
+      dependencyWaitSec: 20,
     },
     securityLimits: {
       rateLimitPerMin: 60,
@@ -276,19 +277,24 @@ export const useSettingsStore = defineStore('settings', () => {
     return result;
   }
 
-  async function loadComposePolicySetting() {
-    const result = await apiRequest('/settings/compose-policy');
-    const data = result?.data || {};
+  function applyComposePolicyData(data = {}) {
     settings.value.composePolicy.policy = String(data.policy || 'ctf');
     settings.value.composePolicy.unsupported = String(data.unsupported || 'warn');
+    const waitSec = Number(data.dependency_wait_sec);
+    settings.value.composePolicy.dependencyWaitSec = Number.isFinite(waitSec)
+      ? waitSec
+      : (settings.value.composePolicy.dependencyWaitSec ?? 20);
     return settings.value.composePolicy;
+  }
+
+  async function loadComposePolicySetting() {
+    const result = await apiRequest('/settings/compose-policy');
+    return applyComposePolicyData(result?.data || {});
   }
 
   async function saveComposePolicySetting(payload) {
     const result = await apiRequest('/settings/compose-policy', { method: 'PUT', body: payload });
-    const data = result?.data || {};
-    settings.value.composePolicy.policy = String(data.policy || 'ctf');
-    settings.value.composePolicy.unsupported = String(data.unsupported || 'warn');
+    applyComposePolicyData(result?.data || {});
     return result;
   }
 

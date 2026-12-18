@@ -56,6 +56,9 @@ export function useSettingsTab() {
   const webhookTesting = ref(false);
   const importing = ref(false);
   const exporting = ref(false);
+  const ticketIssuing = ref(false);
+  const ticketTtlSec = ref('60');
+  const issuedTicket = ref(null);
   const partialFailure = ref(false);
   const quota = ref({ maxContainers: '', maxRenewTimes: '' });
   const quotaDirty = ref(false);
@@ -81,6 +84,7 @@ export function useSettingsTab() {
   const compose = ref({
     policy: String(settings.value.composePolicy.policy || 'ctf'),
     unsupported: String(settings.value.composePolicy.unsupported || 'warn'),
+    dependencyWaitSec: String(settings.value.composePolicy.dependencyWaitSec ?? 20),
   });
   const composeDirty = ref(false);
   const security = ref({
@@ -144,6 +148,7 @@ export function useSettingsTab() {
     if (composeDirty.value && !force) return;
     compose.value.policy = String(settings.value.composePolicy.policy || 'ctf');
     compose.value.unsupported = String(settings.value.composePolicy.unsupported || 'warn');
+    compose.value.dependencyWaitSec = String(settings.value.composePolicy.dependencyWaitSec ?? 20);
   }
 
   function syncSecurityInputs(force = false) {
@@ -328,6 +333,7 @@ export function useSettingsTab() {
   async function saveCompose() {
     const policy = String(compose.value.policy || '').trim().toLowerCase();
     const unsupported = String(compose.value.unsupported || '').trim().toLowerCase();
+    const dependencyWaitSec = Number.parseInt(compose.value.dependencyWaitSec, 10);
     if (!['ctf', 'strict'].includes(policy)) {
       uiStore.showMessage('Compose 策略仅支持 ctf 或 strict', 'error');
       return;
@@ -336,10 +342,18 @@ export function useSettingsTab() {
       uiStore.showMessage('不支持字段处理仅支持 warn 或 error', 'error');
       return;
     }
+    if (!Number.isInteger(dependencyWaitSec) || dependencyWaitSec < 0 || dependencyWaitSec > 300) {
+      uiStore.showMessage('依赖就绪等待须为 0-300 的整数秒', 'error');
+      return;
+    }
 
     composeSaving.value = true;
     try {
-      const result = await settingsStore.saveComposePolicySetting({ policy, unsupported });
+      const result = await settingsStore.saveComposePolicySetting({
+        policy,
+        unsupported,
+        dependency_wait_sec: dependencyWaitSec,
+      });
       composeDirty.value = false;
       syncComposeInputs(true);
       uiStore.showMessage(String(result?.msg || 'Compose 策略已更新'), 'success');
@@ -481,6 +495,40 @@ export function useSettingsTab() {
     );
   }
 
+  async function issueLoginTicketLink() {
+    if (ticketIssuing.value) return;
+    const ttl = Number.parseInt(ticketTtlSec.value, 10);
+    if (!Number.isFinite(ttl) || ttl < 5 || ttl > 300) {
+      uiStore.showMessage('登录票有效期须在 5–300 秒', 'error');
+      return;
+    }
+    ticketIssuing.value = true;
+    try {
+      const panelBase = `${window.location.origin}${window.location.pathname || '/'}`.replace(/\/+$/, '') || window.location.origin;
+      const data = await authStore.createLoginTicket({ ttlSec: ttl, panelBase });
+      issuedTicket.value = data;
+      uiStore.showMessage(`登录票已签发（${data?.expires_in ?? ttl} 秒内有效）`, 'success');
+    } catch (error) {
+      uiStore.showMessage(error?.message || '签发登录票失败', 'error');
+    } finally {
+      ticketIssuing.value = false;
+    }
+  }
+
+  async function copyIssuedLoginUrl() {
+    const url = String(issuedTicket.value?.login_url || '').trim();
+    if (!url) {
+      uiStore.showMessage('暂无可复制的登录链接', 'warning');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      uiStore.showMessage('登录链接已复制', 'success');
+    } catch {
+      uiStore.showMessage('复制失败，请手动选中链接', 'error');
+    }
+  }
+
   onMounted(() => {
     // 标签切换时组件会重建，这里补齐首次进入的配额输入与部分失败状态
     void loadAll({ silent: true });
@@ -496,6 +544,9 @@ export function useSettingsTab() {
     webhookTesting,
     importing,
     exporting,
+    ticketIssuing,
+    ticketTtlSec,
+    issuedTicket,
     partialFailure,
     quota,
     quotaDirty,
@@ -539,6 +590,8 @@ export function useSettingsTab() {
     openNetworking: () => openPreferences(openNetworkingPreferences),
     openAlerts: () => openPreferences(openSystemPreferences),
     confirmSignOutAll,
+    issueLoginTicketLink,
+    copyIssuedLoginUrl,
     exportSettings,
     importSettingsFile,
   };

@@ -223,11 +223,25 @@ def update_security_limits_settings(
     return None, _finalize_update(build_security_limits_settings_data(), "限流与会话设置更新成功")
 
 
+def _export_frp_settings() -> Dict[str, object]:
+    """导出 FRP 设置；密码只保留是否已配置，不落明文。"""
+    data = dict(build_frp_settings_data())
+    data.pop("admin_password", None)
+    return data
+
+
+def _export_traffic_capture_settings() -> Dict[str, object]:
+    """导出取证设置；``storage_ready`` 为派生只读字段，导入时忽略。"""
+    data = dict(build_traffic_capture_settings_data())
+    data.pop("storage_ready", None)
+    return data
+
+
 def export_settings() -> Dict[str, object]:
     """导出可迁移配置（不含任何凭证：API Key、webhook URL、仓库密码都不出现）。"""
     alert_timeout = int(config.ALERT_WEBHOOK_TIMEOUT or 5)
     return {
-        "schema": 1,
+        "schema": 2,
         "exported_at": datetime.now(timezone.utc).isoformat(),
         "container_defaults": build_container_defaults_data(),
         "webui": build_webui_settings_data(),
@@ -239,6 +253,10 @@ def export_settings() -> Dict[str, object]:
             "enabled_categories": list(getattr(config, "ALERT_ENABLED_CATEGORIES", []) or []),
         },
         "access_control": build_access_control_settings_data(),
+        "traffic_capture": _export_traffic_capture_settings(),
+        "compose_policy": build_compose_policy_settings_data(),
+        "security_limits": build_security_limits_settings_data(),
+        "frp": _export_frp_settings(),
     }
 
 
@@ -296,6 +314,26 @@ def import_settings(
             alerts_body["enabled_categories"] = raw_alerts.get("enabled_categories")
         if alerts_body:
             _run("告警", lambda: update_alert_webhook(alerts_body))
+    if isinstance(body.get("traffic_capture"), dict):
+        traffic_body = {
+            key: value
+            for key, value in body["traffic_capture"].items()
+            if key != "storage_ready"
+        }
+        if traffic_body:
+            _run("流量取证", lambda: update_traffic_capture_settings(traffic_body))
+    if isinstance(body.get("compose_policy"), dict):
+        _run("Compose 策略", lambda: update_compose_policy_settings(body["compose_policy"]))
+    if isinstance(body.get("security_limits"), dict):
+        _run("限流与会话", lambda: update_security_limits_settings(body["security_limits"]))
+    if isinstance(body.get("frp"), dict):
+        frp_body = {
+            key: value
+            for key, value in body["frp"].items()
+            if key not in ("admin_password", "admin_password_set")
+        }
+        if frp_body:
+            _run("FRP", lambda: update_frp_settings(frp_body))
 
     if not applied and errors:
         return "导入失败：" + "；".join(errors), None
