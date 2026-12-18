@@ -14,7 +14,9 @@ from utils.file_lock import exclusive_file_lock
 logger = logging.getLogger(__name__)
 
 # 创建中预留最长存活时间（异常路径未 release 时的兜底）
-_RESERVATION_TTL_SECONDS = 600
+# 进程内 _pending_entries 使用同一 TTL，避免共享文件已清空而本地幽灵占用卡死。
+RESERVATION_TTL_SECONDS = 600
+_RESERVATION_TTL_SECONDS = RESERVATION_TTL_SECONDS
 # 消费后抬高 managed_floor 的窗口：覆盖本机 2s 计数缓存 + Docker list 滞后
 _RELEASE_GRACE_SECONDS = 8
 

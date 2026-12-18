@@ -54,6 +54,22 @@ def test_release_reservation_is_idempotent_when_pending_zero(manager):
     assert manager.get_usage_count() == 0
 
 
+def test_pending_reservation_expires_by_ttl(manager, monkeypatch):
+    """漏 release 时进程内 pending 必须按 TTL 回收，不能卡到重启。"""
+    import utils.container_manager as cm
+
+    monkeypatch.setattr(cm, "_PENDING_TTL_SECONDS", 30)
+    assert manager.check_and_reserve(100, slots=2)
+    assert manager.get_usage_count() == 2
+
+    # 把预留时间拨回 TTL 之外，下一次读用量应自动清掉
+    for entry in manager._pending_entries.values():
+        entry["created_at"] = time.time() - 60
+
+    assert manager.get_usage_count() == 0
+    assert manager.check_and_reserve(100, slots=1)
+
+
 def test_single_container_create_consumes_reserved_slot(manager):
     assert manager.check_and_reserve(100, slots=1)
     manager.add_container("c1", _mock_container("c1"), consume_reservation=True)

@@ -4,6 +4,7 @@ import heapq
 import logging
 import threading
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional
 
@@ -12,6 +13,7 @@ from docker.models.containers import Container
 from config import config
 from core.exceptions import MaxRenewTimesExceededError
 from utils.lifecycle_store import LifecycleStore
+from utils.quota_store import RESERVATION_TTL_SECONDS
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +21,8 @@ EXPIRES_AT_LABEL = "moegate.expires_at"
 RENEW_COUNT_LABEL = "moegate.renew_count"
 RESERVED_ID_PREFIX = "__reserved_"
 _quota_thread_local = threading.local()
+# 与共享配额文件预留同一 TTL：漏 release/consume 时最多卡到过期，不会永久占满。
+_PENDING_TTL_SECONDS = RESERVATION_TTL_SECONDS
 
 # 到期销毁的执行池：销毁涉及 Docker stop/remove，不能在调度线程里同步跑，
 # 否则一次慢删除会卡住后续所有容器的到期处理。
@@ -90,7 +94,9 @@ class ContainerManager:
         # 续期会同时改这两者，分开加锁会出现"计数已 +1、到期时间还是旧的"的中间态。
         self._lifecycle_lock = threading.RLock()
         self._destroy_callbacks: List[Callable[[str], None]] = []
-        self._pending_count = 0
+        # 进程内创建中预留：{pending_id: {"slots": int, "created_at": float}}
+        # 有 TTL；不能只靠计数——漏释放时共享文件会过期清空，幽灵 pending 会一直挡创建。
+        self._pending_entries: Dict[str, Dict[str, Any]] = {}
         self._reconcile_thread: Optional[threading.Thread] = None
         self._reconcile_running = False
         self._reconcile_stop = threading.Event()
@@ -115,14 +121,86 @@ class ContainerManager:
     def get_usage_count(self) -> int:
         with self._containers_lock:
             managed = self._docker_managed_count()
-            return max(self._real_container_count(), managed, 0) + self._pending_count
+            return max(self._real_container_count(), managed, 0) + self._pending_slots_locked()
+
+    def _prune_pending_locked(self) -> int:
+        """丢弃过期的进程内预留；调用方必须已持有 `_containers_lock`。"""
+        now = time.time()
+        cutoff = now - _PENDING_TTL_SECONDS
+        expired = [
+            pending_id
+            for pending_id, entry in self._pending_entries.items()
+            if float(entry.get("created_at") or 0) < cutoff
+        ]
+        freed = 0
+        for pending_id in expired:
+            entry = self._pending_entries.pop(pending_id, None) or {}
+            freed += max(0, int(entry.get("slots") or 0))
+        if freed:
+            logger.warning(
+                "回收过期进程内配额预留 %s slots（TTL=%ss）",
+                freed,
+                _PENDING_TTL_SECONDS,
+            )
+        return freed
+
+    def _pending_slots_locked(self) -> int:
+        """当前有效的进程内预留 slots；调用方必须已持有 `_containers_lock`。"""
+        self._prune_pending_locked()
+        return sum(max(0, int(entry.get("slots") or 0)) for entry in self._pending_entries.values())
+
+    def _drop_pending_slots_locked(self, slots: int) -> None:
+        """按 FIFO 扣减预留（无 thread-local 条目时的兜底）；调用方已持锁。"""
+        remaining = max(0, int(slots))
+        if remaining <= 0:
+            return
+        self._prune_pending_locked()
+        for pending_id in list(self._pending_entries.keys()):
+            if remaining <= 0:
+                break
+            entry = self._pending_entries.get(pending_id) or {}
+            entry_slots = max(0, int(entry.get("slots") or 0))
+            if entry_slots <= remaining:
+                self._pending_entries.pop(pending_id, None)
+                remaining -= entry_slots
+            else:
+                entry["slots"] = entry_slots - remaining
+                remaining = 0
+
+    @staticmethod
+    def _pop_pending_id() -> Optional[str]:
+        pending_ids = getattr(_quota_thread_local, "pending_ids", None)
+        if not pending_ids:
+            return None
+        pending_id = pending_ids.pop()
+        if not pending_ids:
+            delattr(_quota_thread_local, "pending_ids")
+        return pending_id
+
+    @staticmethod
+    def _push_pending_id(pending_id: str) -> None:
+        pending_ids = getattr(_quota_thread_local, "pending_ids", None)
+        if pending_ids is None:
+            pending_ids = []
+            _quota_thread_local.pending_ids = pending_ids
+        pending_ids.append(pending_id)
+
+    def _release_local_pending(self, slots: int = 1) -> None:
+        """结束本次创建对应的进程内预留（consume / release 共用）。"""
+        pending_id = self._pop_pending_id()
+        with self._containers_lock:
+            self._prune_pending_locked()
+            if pending_id and pending_id in self._pending_entries:
+                self._pending_entries.pop(pending_id, None)
+            else:
+                self._drop_pending_slots_locked(slots)
 
     @classmethod
     def _docker_managed_count(cls) -> int:
         """查询 Docker 侧受管容器数量（带短 TTL 缓存）。
 
         每次创建容器都全量 list 一遍会明显放大并发开销，短 TTL 内复用结果即可：
-        本进程新建的部分由 `_pending_count` 覆盖，跨进程由共享配额文件锁覆盖。
+        本进程新建的部分由进程内 pending 覆盖，跨进程由共享配额文件锁覆盖。
 
         Returns:
             int: 受管容器数量；**-1 表示查不出来**。调用方必须按"未知"处理，
@@ -224,7 +302,8 @@ class ContainerManager:
             # 在锁内重新取一次，避免用锁外读到的陈旧计数做判定
             # 未知（-1）不参与 max，交由上面的拒绝分支兜住
             active_count = max(self._real_container_count(), self._docker_managed_count(), 0)
-            if active_count + self._pending_count + slots > max_containers:
+            pending = self._pending_slots_locked()
+            if active_count + pending + slots > max_containers:
                 if reservation_id is not None:
                     try:
                         from utils.quota_store import get_shared_quota_store
@@ -233,7 +312,12 @@ class ContainerManager:
                     except Exception as exc:
                         logger.warning("回滚共享配额预留失败: %s", exc)
                 return False
-            self._pending_count += slots
+            pending_id = str(uuid.uuid4())
+            self._pending_entries[pending_id] = {
+                "slots": slots,
+                "created_at": time.time(),
+            }
+            self._push_pending_id(pending_id)
             if reservation_id is not None:
                 self._push_quota_reservation(reservation_id)
             return True
@@ -241,23 +325,21 @@ class ContainerManager:
     def release_reservation(self, slots: int = 1):
         slots = max(1, int(slots))
         self._release_shared_quota_reservation()
-        with self._containers_lock:
-            self._pending_count = max(0, self._pending_count - slots)
+        self._release_local_pending(slots)
         self.invalidate_managed_count_cache()
 
     def consume_reservation(self, slots: int = 1):
         slots = max(1, int(slots))
         self._release_shared_quota_reservation()
-        with self._containers_lock:
-            self._pending_count = max(0, self._pending_count - slots)
+        self._release_local_pending(slots)
         self.invalidate_managed_count_cache()
 
     def add_container(self, container_id: str, container: Container, *, consume_reservation: bool = True):
         """缓存容器对象；创建流程成功时可消费一个预留名额。"""
         with self._containers_lock:
             self._containers[container_id] = container
-            if consume_reservation and self._pending_count > 0:
-                self._pending_count -= 1
+            if consume_reservation:
+                self._drop_pending_slots_locked(1)
         self.invalidate_managed_count_cache()
 
     def get_container(self, container_id: str) -> Optional[Container]:
@@ -586,6 +668,21 @@ class ContainerManager:
             self._expires_at.clear()
         self._wake.set()
 
+    def get_expires_at(self, container_id: str) -> Optional[int]:
+        """获取到期 Unix 秒；无记录时返回 None。"""
+        with self._lifecycle_lock:
+            cached = self._expires_at.get(container_id)
+            if cached is not None:
+                return int(cached)
+
+        container = self.get_container(container_id)
+        if container is not None:
+            return self._resolve_expires_at(container)
+
+        persisted = self._read_persisted_lifecycle(container_id) or {}
+        expires_at = persisted.get("expires_at")
+        return int(expires_at) if expires_at is not None else None
+
     def get_renew_count(self, container_id: str) -> int:
         """获取续期次数。"""
         with self._lifecycle_lock:
@@ -640,6 +737,10 @@ class ContainerManager:
         try:
             from infra.docker import ensure_client
             from utils.port_utils import collect_host_ports_from_containers, sync_host_ports_from_docker
+
+            # 顺手清掉过期幽灵 pending：共享配额文件 TTL 到了也会空，两边必须对齐。
+            with self._containers_lock:
+                self._prune_pending_locked()
 
             client = ensure_client()
             if not client:
