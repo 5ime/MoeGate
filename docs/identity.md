@@ -75,6 +75,6 @@ def identity_headers(secret, user, realm="default"):
 
 ## 与其他机制的关系
 
-- **配额不变**：`MAX_CONTAINERS` 仍是总量上限；身份只决定"谁能看到/动哪些"。
+- **配额不变**：`MAX_CONTAINERS` 仍是整机总量上限；身份只决定「谁能看到/动哪些」。按选手 / 队伍 / realm 的配额由**对接平台**在创建前控制，不在节点内按身份切分。
 - **限流不变**：按来源 IP 计，与身份正交。
 - **审计增强**：`moegate.audit` 每行多出 `who` 与 `realm`。

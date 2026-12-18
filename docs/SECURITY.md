@@ -91,7 +91,7 @@ MoeGate 使用 **Docker SDK 编排**（非 `docker compose` CLI），在保留�
 
 **已支持（经 SDK 映射）**：`image` / `build`、`ports`（MoeGate 自动分配宿主机端口）、`command`、`environment`、`networks`、bind mount `volumes`、`privileged`、`cap_add` / `cap_drop`、`depends_on`（仅启动顺序）、API 传入的 `resource_limits`。
 
-**永久不支持**（与受控网络/随机端口冲突或未实现）：`network_mode: host`、`healthcheck`、`deploy`（除 API 资源限制）、`ipc: host` / `pid: host`、named volume。
+**永久不支持**（与受控网络/随机端口冲突或未实现）：`network_mode: host`、`healthcheck`、`deploy`（除 API 资源限制）、`ipc: host` / `pid: host`、named volume。题面请改 bind mount；就绪探测由对接平台做。详见 [compose.md](compose.md)。
 
 | 环境变量 | 说明 |
 |----------|------|

@@ -93,14 +93,13 @@ MoeGate 通过 **Docker SDK 直接创建容器**（非 `docker compose` CLI）�
 - 默认 **`COMPOSE_UNSUPPORTED=warn`**：记录日志并在 API 响应的 `compose_warnings` 中提示
 - 设为 **`COMPOSE_UNSUPPORTED=error`**：直接拒绝启动
 
-| 字段 | 原因 |
-|------|------|
-| `network_mode: host` | 绕过端口映射与 FRP 注册 |
-| `healthcheck` | 未实现 health 等待语义 |
-| `deploy` | 除 API 传入 `resource_limits` 外不生效 |
-| `ipc: host` / `pid: host` | 未通过 SDK 实现；strict 模式额外拒绝 |
-
-**named volume**（如 `mydata:/var/lib/mysql`）不受支持，请改用 bind mount。
+| 字段 | 原因 | 替代 |
+|------|------|------|
+| `network_mode: host` | 绕过端口映射与 FRP 注册 | 用 `ports` + 受管 `networks` |
+| `healthcheck` | SDK 不实现 health 等待；`depends_on` 只保证启动顺序 | 平台侧 HTTP/TCP 探测，或题面入口自己重试依赖 |
+| `deploy` | 除 API 传入 `resource_limits` 外不生效 | 创建请求传 `memory_limit` / `cpu_limit` |
+| `ipc: host` / `pid: host` | 未通过 SDK 实现；strict 模式额外拒绝 | 不要依赖宿主机 IPC/PID |
+| named volume（如 `mydata:/data`） | 不落平台可控路径，难审计与清理 | bind mount，宿主机路径须在 `ALLOWED_BASE_DIR` 内 |
 
 `networks` 中的 `external: true` 会被校验：目标网络必须带 `moegate.managed=true` 标签（即由 MoeGate 创建），否则拒绝启动——避免靶机被接进宿主机上任意既有网络。
 

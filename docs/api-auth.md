@@ -16,7 +16,7 @@
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | `POST` | `/api/v1/auth/login` | 使用 `{"api_key": "..."}` 登录，写入 Session Cookie |
-| `POST` | `/api/v1/auth/login-ticket` | 签发一次性登录票（需鉴权）；返回 `ticket` / `login_url`（默认 60s） |
+| `POST` | `/api/v1/auth/login-ticket` | 签发一次性登录票（需鉴权）；返回 `ticket` / `login_url`（默认 60s）；WebUI「配置 → 会话安全」也可签发 |
 | `POST` | `/api/v1/auth/exchange-ticket` | 用 `{"ticket"}` 兑换 Session Cookie（一次性，勿把 API Key 放进 GET） |
 | `POST` | `/api/v1/auth/logout` | 退出登录：清 Cookie **并在服务端吊销该会话** |
 | `DELETE` | `/api/v1/auth/session` | 吊销当前会话（等价带鉴权的 logout） |

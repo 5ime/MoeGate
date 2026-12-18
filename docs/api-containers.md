@@ -8,6 +8,12 @@
 |------|------|------|
 | `POST` | `/api/v1/containers` | 创建容器 |
 | `POST` | `/api/v1/containers/stream` | 创建容器（SSE 流式） |
+| `POST` | `/api/v1/containers/batch` | 提交后端批量创建任务（`count` 1–20；其余字段同单次创建） |
+| `GET` | `/api/v1/containers/batch/<job_id>` | 查询批量任务进度与结果 |
+| `POST` | `/api/v1/containers/batch/<job_id>/cancel` | 请求取消批量任务（当前实例结束后停止） |
+| `GET` | `/api/v1/containers/orphans` | 列出无归属受管容器（管理员） |
+| `DELETE` | `/api/v1/containers/orphans` | 强制异步清理孤儿靶机（管理员；可选 `delete_image` / `limit`） |
+| `POST` | `/api/v1/containers/orphans/<id>/claim` | 认领孤儿靶机（scoped 只能认领给自己；管理员可指定 `owner`） |
 | `GET` | `/api/v1/containers` | 容器列表 |
 | `GET` | `/api/v1/containers/<id>` | 容器详情 |
 | `PATCH` | `/api/v1/containers/<id>` | 重启容器 |
@@ -106,7 +112,7 @@ curl -N -H "X-API-Key: <key>" \
 
 需 `ENABLE_TRAFFIC_CAPTURE=true`，详见 [traffic-capture.md](traffic-capture.md)。
 
-创建容器时可用请求体参数 `traffic_capture`（`true` / `false`，不传走 `TRAFFIC_CAPTURE_DEFAULT`）决定该靶机是否抓包；该值写入标签 `moegate.traffic_capture`，重启与 reconcile 都以标签为准。sidecar 由后台池拉起，创建响应里开启时是 `{"enabled": true, "status": "starting"}`，真实状态以本节接口为准。
+创建容器时可用请求体参数 `traffic_capture`（`true` / `false`，不传走 `TRAFFIC_CAPTURE_DEFAULT`）决定该靶机是否抓包；Compose 可用 `traffic_capture_services` 只录部分 service。策略写入标签 `moegate.traffic_capture`，重启与 reconcile 都以标签为准。sidecar 由后台池拉起，创建响应里开启时是 `{"enabled": true, "status": "starting"}`，真实状态以本节接口为准。
 
 | 方法 | 路径 | 说明 |
 |------|------|------|

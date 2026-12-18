@@ -136,6 +136,7 @@ SSE 并发另有硬上限 `SSE_MAX_CONCURRENT_STREAMS`（默认 8），超出直
 | `COMPOSE_MANAGED_SUBNET_PREFIX` | | Compose 子网前缀长度（默认 `24`） |
 | `COMPOSE_POLICY` | | Compose 启动策略：`ctf`（默认）或 `strict` |
 | `COMPOSE_UNSUPPORTED` | | 永久不支持字段：`warn`（默认）或 `error` |
+| `COMPOSE_DEPENDENCY_WAIT_SEC` | | 按 `depends_on` 启动后等待服务进入 running 的秒数（默认 20；0 关闭；不做 healthcheck） |
 | `ALERT_WEBHOOK_URL` / `ALERT_WEBHOOK_TIMEOUT` | | 告警 Webhook；类别由 `ALERT_ENABLED_CATEGORIES` 或设置页勾选；也可用 `POST /api/v1/alerts/test` 手动验证 |
 | `TRUST_PROXY_HEADERS` / `TRUSTED_PROXY_IPS` | | 反向代理真实 IP（生产启用前者时后者必填） |
 | `CORS_ALLOWED_ORIGINS` | | 浏览器跨域白名单（逗号分隔） |

@@ -19,7 +19,8 @@
 | `memory_limit` / `mem_limit` | string | 也可在顶层传入（与 `resource_limits` 等效） |
 | `cpu_limit` | float | 也可在顶层传入 |
 | `cpu_shares` | int | 也可在顶层传入 |
-| `traffic_capture` | bool | 该靶机是否开启流量取证（共享 netns 的 tcpdump sidecar）；不传走 `TRAFFIC_CAPTURE_DEFAULT`，`true` 而平台未开 `ENABLE_TRAFFIC_CAPTURE` 时直接 400。多 service Compose 下对**每个 service** 各起一个 sidecar。详见 [traffic-capture.md](traffic-capture.md) |
+| `traffic_capture` | bool | 该靶机是否开启流量取证（共享 netns 的 tcpdump sidecar）；不传走 `TRAFFIC_CAPTURE_DEFAULT`，`true` 而平台未开 `ENABLE_TRAFFIC_CAPTURE` 时直接 400。Compose 未指定 `traffic_capture_services` 时对**每个 service** 各起 sidecar。详见 [traffic-capture.md](traffic-capture.md) |
+| `traffic_capture_services` | string[] / string | **仅 Compose**：只录列出的 service（如 `["web"]` 或 `"web,api"`）；其余 service 显式不抓。未知名 / 与 `traffic_capture:false` 同传 / 非 Compose → 400 |
 
 ## 端口映射规则
 
@@ -36,10 +37,15 @@
 
 ## 创建响应
 
+- **`connection`**（稳定契约）：每个容器对象上的连接摘要，供平台直接拼选手入口，不必再拼 `ports` / `frp_proxy_configs`。字段：
+  - `ports`：`[{container_port, host_port, protocol}, ...]`（按 protocol / 端口排序）
+  - `expires_at`：到期 Unix 秒；无到期记录时为 `null`
+  - `frp`：`[{name, type, access, remote_port, domains}, ...]`；`access` 为 HTTP 域名 URL 或 `server:remotePort`
+  - 若为 Compose service，额外含 `compose_service` / `compose_project_id`
 - **`compose_warnings`**：Compose 项目成功时可能出现的字符串数组。YAML 含永久不支持字段时给出策略提示（`COMPOSE_UNSUPPORTED=warn`），多容器项目未下发 `FLAG` 时给出 flag 提示。
 - **`lint_warnings`**：从题目目录（Dockerfile / Compose）创建时可能出现。静态检查发现的常见配置陷阱（`sed` 转义分隔符、`ENTRYPOINT` 指向未 `chmod +x` 的脚本、Compose 绝对路径挂载缺失）。**只提示不阻断**，靶机照常创建。
-- **`traffic_capture`**：开启取证时为 `{"enabled": true, "status": "starting"}`——sidecar 由后台拉起，真实运行状态查 `/containers/<id>/traffic`。显式关闭取证时为 `{"enabled": false}`。
-- 多 service 项目成功时 `data` 为容器信息数组；单容器/单 service 时为对象。
+- **`traffic_capture`**：该容器开启取证时为 `{"enabled": true, "status": "starting"}`——sidecar 由后台拉起，真实运行状态查 `/containers/<id>/traffic`。未开启（含 Compose 未入选的 service）为 `{"enabled": false}`。
+- 多 service 项目成功时 `data` 为容器信息数组；单容器/单 service 时为对象。详情接口同样返回 `connection`。
 
 ## 示例
 
@@ -62,10 +68,15 @@ curl -s -X POST http://localhost:8080/api/v1/containers \
   -H "X-API-Key: <key>" -H "Content-Type: application/json" \
   -d '{"image": "nginx:latest", "max_time": 3600}'
 
-# 创建并开启流量取证（多容器项目会对每个 service 各起一个 sidecar）
+# 创建并开启流量取证（多容器项目默认每个 service 各起 sidecar）
 curl -s -X POST http://localhost:8080/api/v1/containers \
   -H "X-API-Key: <key>" -H "Content-Type: application/json" \
   -d '{"path": "/var/containers/ssrf/docker", "max_time": 3600, "env": {"FLAG": "flag{xxx}"}, "traffic_capture": true}'
+
+# 只录 Compose 中的 web service
+curl -s -X POST http://localhost:8080/api/v1/containers \
+  -H "X-API-Key: <key>" -H "Content-Type: application/json" \
+  -d '{"path": "/var/containers/web-cluster", "traffic_capture": true, "traffic_capture_services": ["web"]}'
 
 # 查看取证状态与 pcap 列表
 curl -s -H "X-API-Key: <key>" \

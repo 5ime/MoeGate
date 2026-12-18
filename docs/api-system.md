@@ -4,6 +4,7 @@
 |------|------|------|
 | `GET` | `/api/v1/status` | 服务器状态（负载、磁盘、Docker、**受管**容器计数、uptime、WebUI 构建信息） |
 | `POST` | `/api/v1/alerts/test` | 测试告警 |
+| `GET` | `/api/v1/audit/events` | 查询最近审计事件（需配置 `AUDIT_LOG_FILE`；`limit` / `q`） |
 | `GET/PUT` | `/api/v1/settings/alerts/webhook` | Webhook 设置 |
 | `GET/PUT` | `/api/v1/settings/image-source` | 镜像源设置 |
 | `GET/PUT` | `/api/v1/settings/networking` | 网络地址池设置 |
@@ -35,7 +36,7 @@
 | `/api/v1/settings/access-control` | PUT | **必填** `allowed_ips`（string 数组；空数组表示不限制；经 X-API-Key 保存且非空时必须包含当前调用方 IP；WebUI 会话保存不强制） |
 | `/api/v1/settings/container-defaults` | PUT | **可选** `max_time`（int，1-604800 秒）、`min_port` / `max_port`（int，1024-65535 且 min < max）、`memory_limit`（string，如 `512m` / `2g`）、`cpu_limit`（number，`null` 表示不限制）、`cpu_shares`（int，≥0）；只影响之后新建的容器 |
 | `/api/v1/settings/traffic-capture` | PUT | **可选** `enabled`、`default_capture`（bool）、`retention_hours` / `quota_mb`（int，≥0）、`rotate_mb` / `max_files`（int，>0）、`filter`（string）；启用前须已配置 `TRAFFIC_CAPTURE_VOLUME` 或 `TRAFFIC_CAPTURE_HOST_DIR` |
-| `/api/v1/settings/compose-policy` | PUT | **可选** `policy`（`ctf`\|`strict`）、`unsupported`（`warn`\|`error`） |
+| `/api/v1/settings/compose-policy` | PUT | **可选** `policy`（`ctf`\|`strict`）、`unsupported`（`warn`\|`error`）、`dependency_wait_sec`（0-300，按 `depends_on` 等 running；0 关闭） |
 | `/api/v1/settings/security-limits` | PUT | **可选** `rate_limit_per_min`（1-6000）、`auth_failure_limit_per_min`（1-6000）、`session_ttl_sec`（60-2592000）；全局限流按相对基线 60 等比缩放各接口限额 |
 | `/api/v1/frp/settings` | PUT | 见 [frp.md](frp.md#3-moegate-配置)（不含 `FRP_LOCAL_IP`） |
 
@@ -43,9 +44,9 @@
 
 ## 配置导出 / 导入
 
-`GET /settings/export` 返回 `schema` / `exported_at` 与 `container_defaults`、`webui`、`networking`、`image_source`（含 `allow_build_image_reuse`）、`alerts`、`access_control` 六段；`alerts` 含超时、是否已配置、启用类别，**webhook URL、仓库密码、API Key 都不在导出范围内**。
+`GET /settings/export` 返回 `schema`（当前为 `2`）/ `exported_at` 与下列段落：`container_defaults`、`webui`、`networking`、`image_source`（含 `allow_build_image_reuse`）、`alerts`、`access_control`、`traffic_capture`、`compose_policy`、`security_limits`、`frp`。`alerts` 含超时、是否已配置、启用类别；`frp` 含 `admin_password_set` 但不含明文密码；**webhook URL、仓库密码、API Key、FRP 管理密码明文都不在导出范围内**。
 
-`POST /settings/import` 接受同样结构，逐段校验并应用，某段非法只影响该段，响应 `data.applied` / `data.errors` 说明结果；经 X-API-Key 导入时访问白名单仍要求包含当前调用方 IP，经 WebUI 会话导入则不强制（白名单本就不约束 WebUI）。
+`POST /settings/import` 接受同样结构（也兼容旧版 `schema: 1` 缺段文件），逐段校验并应用，某段非法只影响该段，响应 `data.applied` / `data.errors` 说明结果；导入 FRP 时忽略空的 `admin_password`，不会清空节点上已有密码。经 X-API-Key 导入时访问白名单仍要求包含当前调用方 IP，经 WebUI 会话导入则不强制（白名单本就不约束 WebUI）。
 
 ## 私有仓库
 

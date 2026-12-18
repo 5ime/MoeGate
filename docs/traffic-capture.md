@@ -136,7 +136,7 @@ curl -s -X POST http://localhost:8080/api/v1/containers \
 
 ## Docker Compose 项目怎么录
 
-**做法**：创建请求照常传 `traffic_capture: true`，它会对**项目下的每个 service 生效**——每个 service 各起一个 sidecar，pcap 落在 `<compose_project_id>__<service>/` 目录：
+**整项目**：创建请求传 `traffic_capture: true`，对**每个 service** 各起一个 sidecar，pcap 落在 `<compose_project_id>__<service>/`：
 
 ```bash
 curl -s -X POST http://localhost:8080/api/v1/containers \
@@ -144,28 +144,45 @@ curl -s -X POST http://localhost:8080/api/v1/containers \
   -d '{"path":"web-cluster","traffic_capture":true}'
 ```
 
+**单 / 部分 service**：再传 `traffic_capture_services`（字符串数组或逗号分隔）。只给列出的 service 写 `on`，其余显式写 `off`（避免 `TRAFFIC_CAPTURE_DEFAULT=true` 把未选中的又打开）：
+
+```bash
+curl -s -X POST http://localhost:8080/api/v1/containers \
+  -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
+  -d '{"path":"web-cluster","traffic_capture":true,"traffic_capture_services":["web","api"]}'
+```
+
+| 取值 | 行为 |
+|------|------|
+| 不传 | 与 `traffic_capture` / 默认一致：开则全录，关则全不录 |
+| `["web"]` / `"web"` | 只录 `web`；未知 service 名 400 |
+| 与 `traffic_capture: false` 同传 | 400 |
+| 镜像 / Dockerfile 路径 | 400（仅 Compose） |
+
 ```
 captures/
 ├── 6c96bebe__web/traffic-1793584198.pcap0     # 学生访问入口 service
 ├── 6c96bebe__api/traffic-1793584199.pcap0     # web 调用 api 的内部流量
-└── 6c96bebe__db/traffic-1793584200.pcap0      # api 查库
+└── 6c96bebe__db/traffic-1793584200.pcap0      # api 查库（未列入 services 时不会生成）
 ```
 
-生命周期都已接好：项目重启（逐个 `container.restart()`）会重建各自的 tap，销毁项目会逐个停 tap 并保留 pcap。
+生命周期都已接好：项目重启（逐个 `container.restart()`）会重建各自的 tap，销毁项目会逐个停 tap 并保留 pcap。未在创建时选中的 service，仍可事后 `POST /containers/<id>/traffic/start` 临时补录。
 
-**为什么不能"一个 sidecar 抓整个项目"**：
+**为什么不能"一个 sidecar 抓整个项目 / 整条 bridge"**：
 
 - 共享 netns（`network_mode: container:<id>`）本质是一对一的，一个 netns 只能绑一个容器；
-- 想在项目网络上抓也不行：**同一个 bridge 内容器互访是二层直连，不经过宿主机网桥**，桥上只能看到进出宿主机的南北向流量，看不到 service 之间（web → api → db）的会话；
-- 所以 per-service 是唯一能覆盖内部流量的方案。
+- 宿主机上对 `br-<network_id>` 抓包理论上能看到该自定义 bridge 上的全部东西向会话，但需要 **host netns + 访问宿主机网卡**（`tcpdump -i br-…` 或 `--net host`），与 MoeGate「只靠 docker.sock、不为取证要宿主机 NET_ADMIN」的模型冲突——**产品不做这条路径**；
+- 因此 per-service sidecar 是唯一覆盖内部流量的方案；创建期用 `traffic_capture_services` 控制录哪些。
+
+**DNS 服务名别名**：自定义网络上 `curl http://api:8080` 会先打到容器内嵌 DNS（通常 `127.0.0.11:53`），再连解析出的 IP。这两段都在**发起方** netns 里，对该 service 开抓包即可在 pcap 里看到；不必也不支持在 bridge 上单独做「全网 DNS 镜像」。
 
 **代价与取舍**：
 
 - 服务间通信会被两端各抓一次（同一条会话在 web 和 api 的 pcap 里各一份），按时间戳对齐即可；
-- 磁盘随 service 数线性增长：每 service 上限 `64MB × 8 ≈ 512MB`，3-service 项目约 1.5GB；
-- 参数目前是**请求级**的，无法只录某一个 service。可行的替代：用 `TRAFFIC_CAPTURE_FILTER` 配 BPF 只留关心的端口（如 `port 8080`，全局生效），或者对该项目先不录音、事后对关心的容器 `POST /containers/<id>/traffic/start` 单独补录。
+- 磁盘随**实际录制的** service 数线性增长：每 service 上限约 `64MB × 8 ≈ 512MB`；
+- 也可用全局 `TRAFFIC_CAPTURE_FILTER` 配 BPF 收窄端口（如 `port 8080`）。
 
-**内部流量要能被录到，项目必须声明自定义网络**。MoeGate 只会为 compose 里显式声明的 `networks` 建网；如果 `docker-compose.yml` 没有 `networks:` 段，容器会落到默认 bridge 上，按容器名互访都不通，自然也没什么内部流量可录。所以:
+**内部流量要能被录到，项目必须声明自定义网络**。MoeGate 只会为 compose 里显式声明的 `networks` 建网；如果 `docker-compose.yml` 没有 `networks:` 段，容器会落到默认 bridge 上，服务名解析与东西向互访都不可靠，自然也没什么内部流量可录。所以:
 
 ```yaml
 services:
@@ -264,7 +281,8 @@ networks:
 
 ## 局限与注意事项
 
-- **端口映射会把源 IP NAT 成网桥网关**。因此身份归属要靠"容器 ↔ 学生"的绑定关系，不能靠 pcap 里的 IP。需要真实源 IP 时，在宿主机对 `docker0` 做 iptables TEE 镜像到独立网卡，再让 sidecar 抓该网卡（改动更大，按需启用）。
+- **不做宿主机 bridge / iptables TEE 整网抓包**：自定义 bridge 上的东西向流量靠 per-service sidecar；见上文「为什么不能一个 sidecar 抓整条 bridge」。
+- **端口映射会把源 IP NAT 成网桥网关**。因此身份归属要靠"容器 ↔ 学生"的绑定关系，不能靠 pcap 里的 IP。需要真实源 IP 时，须在宿主机自行做镜像（超出节点默认能力）。
 - **HTTPS 抓不到正文**。CTF 靶机以 HTTP 为主，若题目走 HTTPS，摘要里的路径会是空的，只剩连接元信息。
 - **pcap 是敏感数据**，包含学生全部请求内容。建议 `TRAFFIC_CAPTURE_RETENTION_HOURS` 设成考试周期 + 申诉窗口；导出接口只对管理员开放，`moegate.audit` 会记录 pcap 与日志的读取。
 - 单个 tcpdump 进程默认最多占 512MB 磁盘；`TRAFFIC_CAPTURE_QUOTA_MB`（默认 1024）会按靶机/service限制多轮会话的 pcap 总量，超出后 reconcile 删最旧文件；正在录制的靶机会跳过，避免删掉 tcpdump 打开的 inode。
@@ -277,6 +295,7 @@ networks:
 | 现象 | 排查 |
 |------|------|
 | 创建容器后没有 tap | 看日志是否有"启动流量取证失败"；确认 `ENABLE_TRAFFIC_CAPTURE=true` |
+| Compose 东西向 / `http://api` 会话看不到 | 确认 compose 声明了自定义 `networks:`，且对该发起方（或两端）开了抓包；不要指望宿主机 `br-*` |
 | tap 在跑但文件列表始终为 0 | 看状态里的 `hint`：多数是 MoeGate 与 sidecar 没共享存储（卷模式要求 MoeGate 也挂该卷，裸机请设 `TRAFFIC_CAPTURE_HOST_DIR`） |
 | 有 tap 但目录为空 | 容器没有流量，或 BPF 过滤表达式写错 |
 | tap 容器 Exited / 状态显示未运行 | 看 sidecar 日志（`docker logs moegate-tap-<id>`）；BPF 写错、镜像缺 tcpdump 都会导致秒退。reconcile 会移除失效 tap 并按策略重建 |
