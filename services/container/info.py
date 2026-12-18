@@ -1,6 +1,6 @@
 """容器信息查询"""
 import logging
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from docker.errors import NotFound
 
@@ -17,9 +17,17 @@ def _labels_of(container) -> Dict[str, str]:
     return ((getattr(container, "attrs", None) or {}).get("Config") or {}).get("Labels") or {}
 
 
+def _effective_owner(container) -> Optional[str]:
+    """标签优先；无标签时读认领覆盖（孤儿治理）。"""
+    from utils.ownership_store import resolve_owner
+
+    labels = _labels_of(container)
+    return resolve_owner(getattr(container, "id", "") or "", labels.get("moegate.owner"))
+
+
 def _visible(container) -> bool:
     """当前身份是否可见/可操作该容器。"""
-    return identity.owner_allowed(_labels_of(container).get("moegate.owner"))
+    return identity.owner_allowed(_effective_owner(container))
 
 
 def _forbidden(container_id: str) -> ContainerNotFoundError:
@@ -135,6 +143,9 @@ def get_container_info(container, *, include_environment: bool = True) -> Dict[s
         else:
             container_data["environment_keys"] = sorted(parsed_env.keys())
         _add_frp_mapping_info(container_data, default_config)
+        from services.container.connection_summary import attach_connection_summary
+
+        attach_connection_summary(container_data, default_config)
         return container_data
     except Exception:
         logger.exception("获取容器信息失败: %s", getattr(container, 'id', 'unknown'))
@@ -189,8 +200,9 @@ def list_containers() -> Dict[str, Any]:
             }
             if compose_project_id:
                 container_info['compose_project_id'] = compose_project_id
-            if scoped:
-                container_info['owner'] = labels.get('moegate.owner')
+            owner = _effective_owner(container)
+            if owner:
+                container_info['owner'] = owner
             info.append(container_info)
         except Exception as e:
             logger.warning("获取容器 %s 信息失败: %s", getattr(container, 'id', 'unknown'), e)
