@@ -95,6 +95,22 @@ def policy_label_value(enabled: bool) -> str:
     return POLICY_ON if enabled else POLICY_OFF
 
 
+def resolve_service_traffic_capture(
+    traffic_capture: Optional[bool],
+    traffic_capture_services: Optional[List[str]],
+    service_name: str,
+) -> Optional[bool]:
+    """决定某个 Compose service 的抓包标签。
+
+    无 allowlist 时透传请求级 ``traffic_capture``；有 allowlist 时命中写 True、
+    未命中写 False（必须显式落 off，否则 ``TRAFFIC_CAPTURE_DEFAULT=true`` 会把
+    未选中的 service 又打开）。
+    """
+    if traffic_capture_services is None:
+        return traffic_capture
+    return str(service_name or "") in {str(item) for item in traffic_capture_services}
+
+
 def capture_policy(container) -> str:
     """解析某台靶机的取证策略：容器标签优先，缺失时回落到全局默认。"""
     raw = str(_labels_of(container).get(TAP_DECISION_LABEL) or "").strip().lower()
@@ -593,8 +609,10 @@ def get_capture_status(container_id: str) -> Dict[str, Any]:
             if str(labels.get("moegate.managed") or "").lower() != "true":
                 raise ValidationError("只能对本平台下发的靶机做流量取证")
             from middleware import identity
+            from utils.ownership_store import resolve_owner
 
-            if not identity.owner_allowed(labels.get("moegate.owner")):
+            owner = resolve_owner(getattr(populated, "id", "") or "", labels.get("moegate.owner"))
+            if not identity.owner_allowed(owner):
                 # 别人的靶机：连"有没有在录"都不该告诉他
                 raise ContainerNotFoundError(str(container_id))
             result["target_exists"] = True
@@ -725,8 +743,10 @@ def resolve_capture_file(container_id: str, filename: str) -> Optional[Path]:
             if str(labels.get("moegate.managed") or "").lower() != "true":
                 return None
             from middleware import identity
+            from utils.ownership_store import resolve_owner
 
-            if not identity.owner_allowed(labels.get("moegate.owner")):
+            owner = resolve_owner(getattr(target, "id", "") or "", labels.get("moegate.owner"))
+            if not identity.owner_allowed(owner):
                 return None
             for tap in _list_taps(client, str(target.id)):
                 status_key = _labels_of(tap).get(TAP_KEY_LABEL) or status_key
@@ -823,8 +843,10 @@ def _require_managed_container(client, container_id: str):
         raise ValidationError("只能对本平台下发的靶机做流量取证")
 
     from middleware import identity
+    from utils.ownership_store import resolve_owner
 
-    if not identity.owner_allowed(labels.get("moegate.owner")):
+    owner = resolve_owner(getattr(container, "id", "") or "", labels.get("moegate.owner"))
+    if not identity.owner_allowed(owner):
         logger.warning("归属校验失败，拒绝取证操作: container=%s", str(container_id)[:12])
         raise ContainerNotFoundError(str(container_id))
     return container

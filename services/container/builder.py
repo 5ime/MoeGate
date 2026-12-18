@@ -46,6 +46,7 @@ def _build_source_args(file_path: str, params: Dict[str, Any]) -> Dict[str, Any]
         'meta': params.get('meta'),
         'network': params.get('network'),
         'traffic_capture': params.get('traffic_capture'),
+        'traffic_capture_services': params.get('traffic_capture_services'),
     }
 
 
@@ -76,9 +77,12 @@ def start_container_from_source(file_path: str, app_config: AppConfig = None, **
             max_port=params.get('max_port'),
             port_mappings=params.get('port_mappings'),
             traffic_capture=params.get('traffic_capture'),
+            traffic_capture_services=params.get('traffic_capture_services'),
         )
 
     args = _build_source_args(file_path, params)
+    # Dockerfile 路径不认 service 粒度；校验阶段已拒绝 traffic_capture_services
+    args.pop('traffic_capture_services', None)
     return start_from_dockerfile(app_config=app_config, **args)
 
 
@@ -104,8 +108,10 @@ def start_container_from_source_streaming(file_path: str, app_config: AppConfig 
             max_port=params.get('max_port'),
             port_mappings=params.get('port_mappings'),
             traffic_capture=params.get('traffic_capture'),
+            traffic_capture_services=params.get('traffic_capture_services'),
         )
         return
 
     args = _build_source_args(file_path, params)
+    args.pop('traffic_capture_services', None)
     yield from _start_from_dockerfile_streaming(app_config=app_config, **args)

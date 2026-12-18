@@ -134,10 +134,14 @@ def test_sse_slot_returns_to_the_semaphore_it_was_taken_from(monkeypatch):
 def test_traffic_capture_is_scheduled_instead_of_blocking(monkeypatch):
     submitted = []
     monkeypatch.setattr(lifecycle, "_submit_traffic_capture", submitted.append)
-    app_config = SimpleNamespace(ENABLE_TRAFFIC_CAPTURE=True)
+    app_config = SimpleNamespace(ENABLE_TRAFFIC_CAPTURE=True, TRAFFIC_CAPTURE_DEFAULT=False)
 
     payload = {"container_id": "c1", "container_name": "c1"}
-    lifecycle._apply_traffic_capture(payload, app_config, requested=True)
+    lifecycle._apply_traffic_capture(
+        payload,
+        app_config,
+        {"traffic_capture": True, "traffic_capture_services": None},
+    )
 
     assert payload["traffic_capture"] == {"enabled": True, "status": "starting"}
     assert submitted == [["c1"]]
@@ -146,13 +150,37 @@ def test_traffic_capture_is_scheduled_instead_of_blocking(monkeypatch):
 def test_traffic_capture_off_is_reported_honestly(monkeypatch):
     submitted = []
     monkeypatch.setattr(lifecycle, "_submit_traffic_capture", submitted.append)
-    app_config = SimpleNamespace(ENABLE_TRAFFIC_CAPTURE=True)
+    app_config = SimpleNamespace(ENABLE_TRAFFIC_CAPTURE=True, TRAFFIC_CAPTURE_DEFAULT=False)
 
     payload = {"container_id": "c1"}
-    lifecycle._apply_traffic_capture(payload, app_config, requested=False)
+    lifecycle._apply_traffic_capture(
+        payload,
+        app_config,
+        {"traffic_capture": False, "traffic_capture_services": None},
+    )
 
     assert payload["traffic_capture"] == {"enabled": False}
     assert submitted == []
+
+
+def test_traffic_capture_services_only_starts_selected(monkeypatch):
+    submitted = []
+    monkeypatch.setattr(lifecycle, "_submit_traffic_capture", submitted.append)
+    app_config = SimpleNamespace(ENABLE_TRAFFIC_CAPTURE=True, TRAFFIC_CAPTURE_DEFAULT=False)
+
+    payload = [
+        {"container_id": "c-web", "compose_service": "web"},
+        {"container_id": "c-db", "compose_service": "db"},
+    ]
+    lifecycle._apply_traffic_capture(
+        payload,
+        app_config,
+        {"traffic_capture": True, "traffic_capture_services": ["web"]},
+    )
+
+    assert payload[0]["traffic_capture"] == {"enabled": True, "status": "starting"}
+    assert payload[1]["traffic_capture"] == {"enabled": False}
+    assert submitted == [["c-web"]]
 
 
 def test_missing_bind_dir_is_created_like_compose(monkeypatch, tmp_path):

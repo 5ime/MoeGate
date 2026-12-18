@@ -107,6 +107,20 @@ const networkHelp = computed(() => (
           </div>
         </div>
       </div>
+
+      <div v-if="!isImage && props.form.traffic_capture !== 'off'" class="md:col-span-2">
+        <label for="trafficCaptureServices" class="mb-2 field-label">
+          Compose 抓包 service
+          <InfoTooltip text="仅 Compose 多 service 时有效；留空录全部，填写如 web,api 则只录列出的 service" />
+        </label>
+        <input
+          id="trafficCaptureServices"
+          v-model="props.form.traffic_capture_services"
+          type="text"
+          placeholder="留空=全部；例 web,api"
+          class="field-input"
+        />
+      </div>
     </div>
   </div>
 </template>

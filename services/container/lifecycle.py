@@ -294,6 +294,88 @@ def _validate_traffic_capture(value) -> Optional[bool]:
     return flag
 
 
+def _parse_traffic_capture_services(value) -> Optional[List[str]]:
+    """把 traffic_capture_services 归一成去重后的 service 名列表；未传返回 None。"""
+    if value is None or value == "":
+        return None
+
+    if isinstance(value, str):
+        raw_items = value.replace(";", ",").split(",")
+    elif isinstance(value, (list, tuple)):
+        raw_items = list(value)
+    else:
+        raise ValidationError("traffic_capture_services 须为字符串数组或逗号分隔字符串")
+
+    names: List[str] = []
+    seen = set()
+    for item in raw_items:
+        name = str(item or "").strip()
+        if not name:
+            continue
+        if name in seen:
+            continue
+        seen.add(name)
+        names.append(name)
+
+    if not names:
+        raise ValidationError("traffic_capture_services 不能为空")
+    return names
+
+
+def _compose_service_names(path: str) -> Optional[List[str]]:
+    """目录为 Compose 时返回 service 名列表；Dockerfile 项目返回 None。"""
+    docker_file_path = get_docker_file_path(path)
+    if not docker_file_path.endswith((".yaml", ".yml")):
+        return None
+    with open(docker_file_path, "r", encoding="utf-8") as handle:
+        content = yaml.safe_load(handle) or {}
+    services = content.get("services") or {}
+    if not isinstance(services, dict) or not services:
+        raise ValidationError("Compose 文件未声明 services")
+    return [str(name) for name in services.keys()]
+
+
+def _validate_traffic_capture_services(
+    value,
+    *,
+    source_mode: str,
+    path: Optional[str],
+    traffic_capture: Optional[bool],
+) -> Optional[List[str]]:
+    """校验 Compose 抓包粒度；仅多/单 service Compose 可用。"""
+    names = _parse_traffic_capture_services(value)
+    if names is None:
+        return None
+
+    if traffic_capture is False:
+        raise ValidationError("traffic_capture=false 时不能指定 traffic_capture_services")
+
+    from services.container.tap import is_enabled
+
+    if not is_enabled():
+        raise ValidationError(
+            "服务端未启用流量取证能力（ENABLE_TRAFFIC_CAPTURE=false），"
+            "无法指定 traffic_capture_services"
+        )
+
+    if source_mode == "image":
+        raise ValidationError("traffic_capture_services 仅适用于 Compose 项目（path 模式）")
+
+    validated_path = validate_path(str(path or "").strip())
+    available = _compose_service_names(validated_path)
+    if available is None:
+        raise ValidationError("traffic_capture_services 仅适用于 Compose 项目，当前目录是 Dockerfile")
+
+    unknown = [name for name in names if name not in available]
+    if unknown:
+        raise ValidationError(
+            "traffic_capture_services 包含未知 service: "
+            + ", ".join(unknown)
+            + f"（可选: {', '.join(available)}）"
+        )
+    return names
+
+
 def extract_and_validate_data(data: Dict[str, Any], app_config: AppConfig = None) -> Dict[str, Any]:
     """提取并验证容器启动参数
 
@@ -360,6 +442,13 @@ def extract_and_validate_data(data: Dict[str, Any], app_config: AppConfig = None
     else:
         normalized_image = str(data.get("image") or "").strip()
 
+    traffic_capture_services = _validate_traffic_capture_services(
+        data.get("traffic_capture_services"),
+        source_mode=source_mode,
+        path=normalized_path,
+        traffic_capture=traffic_capture,
+    )
+
     return {
         "source_mode": source_mode,
         "path": normalized_path,
@@ -376,6 +465,7 @@ def extract_and_validate_data(data: Dict[str, Any], app_config: AppConfig = None
         "port_mappings": port_mappings,
         "network": network,
         "traffic_capture": traffic_capture,
+        "traffic_capture_services": traffic_capture_services,
     }
 
 
@@ -460,6 +550,17 @@ def _apply_frp_configs(response_data, request_data: Dict[str, Any], app_config: 
         logger.exception("FRP配置异常详情")
 
 
+def _apply_connection_summary(response_data, app_config: AppConfig) -> None:
+    """为创建结果挂上稳定的 ``connection`` 摘要，供平台对接直接消费。"""
+    try:
+        from services.container.connection_summary import attach_connection_summary
+
+        for container_info in _normalize_container_results(response_data):
+            attach_connection_summary(container_info, app_config)
+    except Exception as exc:  # 摘要失败不能拖垮已落盘的容器，更不能漏掉名额消费
+        logger.warning("挂载 connection 摘要失败: %s", exc)
+
+
 
 def _notify_created(response_data) -> None:
     """容器创建成功后推送事件通知（未配置 webhook 时内部直接跳过）。"""
@@ -473,13 +574,32 @@ def _notify_created(response_data) -> None:
 
 
 def _traffic_capture_requested(params: Dict[str, Any], app_config: AppConfig) -> bool:
-    """本次创建是否应当抓包（请求参数优先，缺省走全局默认）。"""
+    """本次创建是否至少有一台靶机应当抓包。
+
+    指定 ``traffic_capture_services`` 即视为要开抓包（可只录部分 service）；
+    否则请求参数优先，缺省走 ``TRAFFIC_CAPTURE_DEFAULT``。
+    """
     if not getattr(app_config, "ENABLE_TRAFFIC_CAPTURE", False):
         return False
+    if params.get("traffic_capture_services"):
+        return True
     flag = params.get("traffic_capture")
     if flag is None:
         return bool(getattr(app_config, "TRAFFIC_CAPTURE_DEFAULT", False))
     return bool(flag)
+
+
+def _container_should_capture(
+    container_info: Dict[str, Any],
+    params: Dict[str, Any],
+    app_config: AppConfig,
+) -> bool:
+    """按 Compose service 粒度判断单台容器是否开抓包。"""
+    services = params.get("traffic_capture_services")
+    if services is not None:
+        service = str(container_info.get("compose_service") or "").strip()
+        return service in set(services)
+    return _traffic_capture_requested(params, app_config)
 
 
 def _run_capture_workers(container_ids: List[str]) -> None:
@@ -513,11 +633,11 @@ def shutdown_capture_executor(wait: bool = False) -> None:
         logger.debug("关闭取证执行池失败: %s", exc)
 
 
-def _apply_traffic_capture(response_data, app_config: AppConfig, requested: bool) -> None:
-    """标记取证状态并把 sidecar 启动排到后台。
+def _apply_traffic_capture(response_data, app_config: AppConfig, params: Dict[str, Any]) -> None:
+    """按容器标记取证状态，并把需要抓包的 sidecar 排到后台。
 
-    响应里的 `status: starting` 是如实描述：sidecar 还没起来。真实运行状态
-    （running / 已落盘文件 / 排查提示）由 `GET /containers/<id>/traffic` 提供。
+    Compose 可只录部分 service：未入选的写 ``enabled: false``，不占 sidecar。
+    响应里的 `status: starting` 是如实描述；真实运行状态查 `GET .../traffic`。
     """
     if not getattr(app_config, "ENABLE_TRAFFIC_CAPTURE", False):
         return
@@ -526,19 +646,18 @@ def _apply_traffic_capture(response_data, app_config: AppConfig, requested: bool
     if not containers:
         return
 
-    if not requested:
-        for container_info in containers:
-            # 显式关了取证：不假装在录，交给 WebUI 如实展示
-            container_info["traffic_capture"] = {"enabled": False}
-        return
-
-    container_ids = [item.get("container_id") for item in containers if item.get("container_id")]
-    if not container_ids:
-        return
-
+    enabled_ids: List[str] = []
     for container_info in containers:
-        container_info["traffic_capture"] = {"enabled": True, "status": "starting"}
-    _submit_traffic_capture([str(cid) for cid in container_ids])
+        if _container_should_capture(container_info, params, app_config):
+            container_info["traffic_capture"] = {"enabled": True, "status": "starting"}
+            cid = container_info.get("container_id")
+            if cid:
+                enabled_ids.append(str(cid))
+        else:
+            container_info["traffic_capture"] = {"enabled": False}
+
+    if enabled_ids:
+        _submit_traffic_capture(enabled_ids)
 
 
 def _preflight_project(docker_file_path: str, response_data) -> None:
@@ -591,25 +710,36 @@ def start_container(data: Dict[str, Any], app_config: AppConfig = None) -> Dict[
     if not manager.check_and_reserve(app_config.MAX_CONTAINERS, slots=slots):
         raise ContainerLimitExceededError(manager.get_usage_count(), app_config.MAX_CONTAINERS)
 
+    from core import metrics
+
     lint_path = None
     try:
-        if params["source_mode"] == "image":
-            response_data = start_from_image(app_config=app_config, **params)
-        else:
-            params['path'] = validate_path(params['path'])
-            lint_path = get_docker_file_path(params['path'])
-            response_data = start_container_from_source(lint_path, app_config=app_config, **params)
+        with metrics.timed("moegate_container_create_seconds", source=params["source_mode"]):
+            if params["source_mode"] == "image":
+                response_data = start_from_image(app_config=app_config, **params)
+            else:
+                params['path'] = validate_path(params['path'])
+                lint_path = get_docker_file_path(params['path'])
+                response_data = start_container_from_source(lint_path, app_config=app_config, **params)
     except Exception:
         manager.release_reservation(slots=slots)
+        metrics.inc("moegate_container_create_total", result="failure")
+        metrics.inc("moegate_container_create_failures_total")
         raise
 
-    _apply_frp_configs(response_data, data, app_config)
-    _apply_traffic_capture(response_data, app_config, _traffic_capture_requested(params, app_config))
-    if lint_path:
-        _preflight_project(lint_path, response_data)
-    manager.consume_reservation(slots=slots)
-    _notify_created(response_data)
-    return response_data
+    # 容器已落盘：后半段（FRP / 取证 / preflight / connection）无论成败都必须
+    # consume，否则进程内 pending 会幽灵占满，而共享配额文件可能早已 TTL 清空。
+    try:
+        _apply_frp_configs(response_data, data, app_config)
+        _apply_traffic_capture(response_data, app_config, params)
+        if lint_path:
+            _preflight_project(lint_path, response_data)
+        _apply_connection_summary(response_data, app_config)
+        _notify_created(response_data)
+        metrics.inc("moegate_container_create_total", result="success")
+        return response_data
+    finally:
+        manager.consume_reservation(slots=slots)
 
 
 def start_container_streaming(data, app_config=None):
@@ -653,11 +783,15 @@ def start_container_streaming(data, app_config=None):
         manager.release_reservation(slots=slots)
         raise
 
-    _apply_frp_configs(response_data, data, app_config)
-    _apply_traffic_capture(response_data, app_config, _traffic_capture_requested(params, app_config))
-    if lint_path:
-        _preflight_project(lint_path, response_data)
-    manager.consume_reservation(slots=slots)
-    _notify_created(response_data)
-    yield response_data
+    # 与非流式一致：容器已建好后半段抛错也不能漏掉 pending。
+    try:
+        _apply_frp_configs(response_data, data, app_config)
+        _apply_traffic_capture(response_data, app_config, params)
+        if lint_path:
+            _preflight_project(lint_path, response_data)
+        _apply_connection_summary(response_data, app_config)
+        _notify_created(response_data)
+        yield response_data
+    finally:
+        manager.consume_reservation(slots=slots)
 

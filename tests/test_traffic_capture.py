@@ -564,6 +564,82 @@ class TestTrafficCaptureParam:
         with pytest.raises(ValidationError):
             lifecycle._validate_traffic_capture("yes-please")
 
+    def test_resolve_service_allowlist(self):
+        assert tap.resolve_service_traffic_capture(True, None, "web") is True
+        assert tap.resolve_service_traffic_capture(None, None, "web") is None
+        assert tap.resolve_service_traffic_capture(True, ["web"], "web") is True
+        assert tap.resolve_service_traffic_capture(True, ["web"], "db") is False
+        assert tap.resolve_service_traffic_capture(None, ["web"], "db") is False
+
+    def test_parse_traffic_capture_services(self):
+        from services.container import lifecycle
+
+        assert lifecycle._parse_traffic_capture_services(None) is None
+        assert lifecycle._parse_traffic_capture_services(["web", "api", "web"]) == ["web", "api"]
+        assert lifecycle._parse_traffic_capture_services("web, api ;db") == ["web", "api", "db"]
+
+    def test_parse_traffic_capture_services_rejects_empty(self):
+        from core.exceptions import ValidationError
+        from services.container import lifecycle
+
+        with pytest.raises(ValidationError):
+            lifecycle._parse_traffic_capture_services([])
+        with pytest.raises(ValidationError):
+            lifecycle._parse_traffic_capture_services(" , ")
+
+    def test_validate_services_rejects_with_capture_off(self, monkeypatch):
+        from core.exceptions import ValidationError
+        from services.container import lifecycle
+
+        monkeypatch.setattr(tap.config, "ENABLE_TRAFFIC_CAPTURE", True)
+        with pytest.raises(ValidationError, match="traffic_capture=false"):
+            lifecycle._validate_traffic_capture_services(
+                ["web"],
+                source_mode="path",
+                path="/tmp/x",
+                traffic_capture=False,
+            )
+
+    def test_validate_services_rejects_image_mode(self, monkeypatch):
+        from core.exceptions import ValidationError
+        from services.container import lifecycle
+
+        monkeypatch.setattr(tap.config, "ENABLE_TRAFFIC_CAPTURE", True)
+        with pytest.raises(ValidationError, match="仅适用于 Compose"):
+            lifecycle._validate_traffic_capture_services(
+                ["web"],
+                source_mode="image",
+                path=None,
+                traffic_capture=True,
+            )
+
+    def test_validate_services_checks_compose_names(self, monkeypatch, tmp_path):
+        from core.exceptions import ValidationError
+        from services.container import lifecycle
+
+        compose = tmp_path / "docker-compose.yml"
+        compose.write_text(
+            "services:\n  web:\n    image: nginx\n  db:\n    image: mysql\n",
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(tap.config, "ENABLE_TRAFFIC_CAPTURE", True)
+        monkeypatch.setattr(lifecycle, "validate_path", lambda path: str(tmp_path))
+
+        assert lifecycle._validate_traffic_capture_services(
+            ["web"],
+            source_mode="path",
+            path=str(tmp_path),
+            traffic_capture=True,
+        ) == ["web"]
+
+        with pytest.raises(ValidationError, match="未知 service"):
+            lifecycle._validate_traffic_capture_services(
+                ["cache"],
+                source_mode="path",
+                path=str(tmp_path),
+                traffic_capture=True,
+            )
+
 
 class TestForensicsRequiresManagedContainer:
     """取证 sidecar 与目标共享 netns 且带 NET_ADMIN，绝不能挂到非本平台的容器上。"""

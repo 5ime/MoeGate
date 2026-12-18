@@ -31,6 +31,7 @@ export function useCreateTab() {
     cpu_shares: '',
     envText: '',
     traffic_capture: '',
+    traffic_capture_services: '',
   });
 
   const showBuildModal = ref(false);
@@ -93,6 +94,20 @@ export function useCreateTab() {
     // 流量取证三态：不传=按服务端默认；on/off=显式写入容器标签
     if (form.traffic_capture === 'on') payload.traffic_capture = true;
     if (form.traffic_capture === 'off') payload.traffic_capture = false;
+    // Compose 粒度：逗号分隔 service 名；只录列出的 service
+    if (form.source === 'path' && form.traffic_capture !== 'off') {
+      const services = String(form.traffic_capture_services || '')
+        .split(/[,;]+/)
+        .map((item) => item.trim())
+        .filter(Boolean);
+      if (services.length) {
+        payload.traffic_capture_services = services;
+        if (form.traffic_capture !== 'on') {
+          // 指定 service 即表示要开抓包；未选「录制」时补 true，避免只靠默认
+          payload.traffic_capture = true;
+        }
+      }
+    }
 
     try {
       if (form.envText.trim()) {
@@ -125,6 +140,7 @@ export function useCreateTab() {
     form.cpu_shares = String(settings.value.containerDefaults.cpuShares ?? 1024);
     form.envText = '';
     form.traffic_capture = '';
+    form.traffic_capture_services = '';
   }
 
   async function loadContainerDefaults() {
