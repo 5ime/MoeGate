@@ -16,14 +16,13 @@ MoeGate 是单进程多线程服务：Flask 请求线程、后台 reconcile 线�
 
 ## 契约一：容器名额由创建入口统一消费
 
-`check_and_reserve` 会同时占用两块资源：跨进程文件锁里的预留（`utils/quota_store.py`）和进程内的 `_pending_entries`。**释放必须由调用 `check_and_reserve` 的那一方负责**，也就是 `lifecycle.start_container` / `start_container_streaming`：
+`check_and_reserve` 同时占共享文件预留与进程内 `_pending_entries`，由 `lifecycle` 创建入口负责收尾：
 
-- 创建本体失败 → `manager.release_reservation(slots=slots)`（`try/except` 里）
-- 容器已落盘 → `manager.consume_reservation(slots=slots)`（后半段 FRP / 取证 / preflight 用 `finally`，成败都要消费）
+1. 入口先 `reap_stale_thread_reservations`（gunicorn 线程复用时清上一请求残留）
+2. 创建失败 / SSE 落盘前断开 → `release_reservation`
+3. **落盘即 `consume_reservation`**（先于 FRP/取证/preflight），避免 pending 与 Docker 双重计数
 
-两边预留都带 **600 秒 TTL**。共享文件过期会清空；进程内 pending 在 `get_usage_count` / `check_and_reserve` / reconcile 时同样按 TTL 回收。否则会出现：Docker 受管容器为 0、共享配额文件已空，但本地幽灵 pending 仍报 `100/100`，只能靠重启清零。
-
-容器登记（`register_container` / `add_container`）**不消耗名额**。历史上单容器路径靠 `add_container(consume_reservation=True)` 隐式扣减，结果跨进程预留永远没人释放，只能等 600 秒 TTL 过期——并发开考时会大面积误报"容器数超限"。现在两条路径一致。
+600s TTL 只做兜底。共享文件必须在 `ALLOWED_BASE_DIR/.moegate/`（无参不得 `abspath('')`→cwd）。登记容器不扣名额。拒绝预留与 reconcile 打 `get_quota_snapshot()`，区分真满与幽灵 pending。
 
 ## 契约二：端口靠"预留"互斥，且有 TTL 兜底
 
@@ -71,6 +70,6 @@ MoeGate 是单进程多线程服务：Flask 请求线程、后台 reconcile 线�
 ## 已知的取舍
 
 - 受管容器数量有 2 秒缓存：本进程新建的部分由进程内 pending 覆盖，跨进程由配额文件锁覆盖，所以短缓存不会导致超额。
-- 进程内 pending 与共享配额预留同为 600 秒 TTL：漏释放最多卡到过期，不会永久占满；根因仍应靠创建入口的 release/consume 收紧。
+- pending TTL 600s 兜底；主路径靠落盘即 consume + 线程残留回收。
 - 到期销毁是异步的：调度线程发现到期后交给线程池执行，不保证"到点即删"的严格时序。
 - 取证 sidecar 的创建仍是串行的（同一把锁）：它保证不会出现孤儿 sidecar，但已从创建接口里挪到后台池，不影响靶机下发的响应时间。
