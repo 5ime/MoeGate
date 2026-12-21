@@ -160,14 +160,25 @@ class SharedQuotaStore:
 
 
 def get_shared_quota_store(base_dir: Optional[str] = None) -> SharedQuotaStore:
+    """无参/空串 → ``ALLOWED_BASE_DIR``（勿 ``abspath('')``，会落到 cwd）。"""
     global _store, _store_base_dir
-    resolved_base = os.path.abspath(base_dir or "")
-    if not resolved_base:
+    candidate = str(base_dir or "").strip()
+    if not candidate:
         from config import config
 
-        resolved_base = os.path.abspath(config.ALLOWED_BASE_DIR)
+        candidate = str(getattr(config, "ALLOWED_BASE_DIR", "") or "").strip()
+    if not candidate:
+        raise ValueError("shared quota store 需要 base_dir 或 ALLOWED_BASE_DIR")
+    resolved_base = os.path.abspath(candidate)
     with _store_lock:
         if _store is None or _store_base_dir != resolved_base:
             _store = SharedQuotaStore(resolved_base)
             _store_base_dir = resolved_base
         return _store
+
+
+def reset_shared_quota_store_for_tests() -> None:
+    global _store, _store_base_dir
+    with _store_lock:
+        _store = None
+        _store_base_dir = None

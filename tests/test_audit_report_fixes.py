@@ -301,6 +301,26 @@ def test_shared_quota_store_reserve_and_release(tmp_path, monkeypatch):
     assert third
 
 
+def test_get_shared_quota_store_uses_allowed_base_dir(tmp_path, monkeypatch):
+    """无参时必须用 ALLOWED_BASE_DIR，不能 abspath('') 落到 cwd。"""
+    import utils.quota_store as quota_store
+    from config import config
+
+    quota_store.reset_shared_quota_store_for_tests()
+    monkeypatch.setattr(config, "ALLOWED_BASE_DIR", str(tmp_path))
+    cwd = tmp_path / "not-the-base"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+
+    store = quota_store.get_shared_quota_store()
+    assert store._dir == str(tmp_path / ".moegate")
+
+    quota_store.reset_shared_quota_store_for_tests()
+    store_empty = quota_store.get_shared_quota_store("")
+    assert store_empty._dir == str(tmp_path / ".moegate")
+    quota_store.reset_shared_quota_store_for_tests()
+
+
 def test_collect_unsupported_compose_fields():
     from services.container.compose_policy import collect_unsupported_compose_fields
 
