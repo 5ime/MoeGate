@@ -1,4 +1,4 @@
-"""流式创建被客户端中断时的回滚。"""
+"""流式创建中断回滚，以及落盘即 consume。"""
 import uuid
 
 import pytest
@@ -24,75 +24,66 @@ def _stream():
     yield {"container_id": "c1", "container_name": "c1"}
 
 
-def _start(manager, monkeypatch):
-    monkeypatch.setattr(lifecycle, "start_from_image_streaming", lambda **_kwargs: _stream())
-    return lifecycle.start_container_streaming(
-        {"image": "test:latest", "uid": str(uuid.uuid4()), "max_time": 60},
-        config,
-    )
+def _payload():
+    return {"image": "test:latest", "uid": str(uuid.uuid4()), "max_time": 60}
 
 
 def test_quota_is_released_when_client_disconnects(manager, monkeypatch):
-    """客户端断开 SSE 抛的是 GeneratorExit，不是 Exception 的子类。
-
-    不接住它，进程内 pending 与共享配额预留就永远不会被回收。
-    """
-    gen = _start(manager, monkeypatch)
+    """SSE 断开抛 GeneratorExit，必须 release。"""
+    monkeypatch.setattr(lifecycle, "start_from_image_streaming", lambda **_k: _stream())
+    gen = lifecycle.start_container_streaming(_payload(), config)
     assert next(gen) == "开始构建"
     assert manager.get_usage_count() == 1
-
-    gen.close()  # 模拟前端关闭连接
-
+    gen.close()
     assert manager.get_usage_count() == 0
 
 
 def test_normal_completion_consumes_quota(manager, monkeypatch):
-    """正常跑完时名额由成功路径消费，不应残留。"""
-    gen = _start(manager, monkeypatch)
-    items = list(gen)
-
+    monkeypatch.setattr(lifecycle, "start_from_image_streaming", lambda **_k: _stream())
+    items = list(lifecycle.start_container_streaming(_payload(), config))
     assert items[0] == "开始构建"
     assert items[-1]["container_id"] == "c1"
     assert manager.get_usage_count() == 0
 
 
-def test_post_create_failure_still_consumes_streaming_quota(manager, monkeypatch):
-    """容器已建好后半段抛错时，仍须 consume，不能留下幽灵 pending。"""
-    monkeypatch.setattr(lifecycle, "start_from_image_streaming", lambda **_kwargs: _stream())
+@pytest.mark.parametrize("streaming", [False, True])
+def test_post_create_failure_leaves_no_pending(manager, monkeypatch, streaming):
+    """落盘已 consume：后半段抛错不得残留 pending。"""
     monkeypatch.setattr(
         lifecycle,
         "_apply_frp_configs",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("frp boom")),
+        lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("frp boom")),
     )
-
-    gen = lifecycle.start_container_streaming(
-        {"image": "test:latest", "uid": str(uuid.uuid4()), "max_time": 60},
-        config,
-    )
-    assert next(gen) == "开始构建"
-    with pytest.raises(RuntimeError, match="frp boom"):
-        list(gen)
-
+    if streaming:
+        monkeypatch.setattr(lifecycle, "start_from_image_streaming", lambda **_k: _stream())
+        gen = lifecycle.start_container_streaming(_payload(), config)
+        assert next(gen) == "开始构建"
+        with pytest.raises(RuntimeError, match="frp boom"):
+            list(gen)
+    else:
+        monkeypatch.setattr(
+            lifecycle,
+            "start_from_image",
+            lambda **_k: {"container_id": "c1", "container_name": "c1"},
+        )
+        with pytest.raises(RuntimeError, match="frp boom"):
+            lifecycle.start_container(_payload(), config)
     assert manager.get_usage_count() == 0
 
 
-def test_post_create_failure_still_consumes_nonstreaming_quota(manager, monkeypatch):
-    """非流式：后半段异常同样不能漏 pending。"""
+def test_consume_happens_before_post_create_work(manager, monkeypatch):
+    """FRP 执行时 pending 应为 0。"""
+    seen = {}
     monkeypatch.setattr(
         lifecycle,
         "start_from_image",
-        lambda **_kwargs: {"container_id": "c1", "container_name": "c1"},
+        lambda **_k: {"container_id": "c1", "container_name": "c1"},
     )
     monkeypatch.setattr(
         lifecycle,
         "_apply_frp_configs",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("frp boom")),
+        lambda *_a, **_k: seen.update(usage=manager.get_usage_count()),
     )
-
-    with pytest.raises(RuntimeError, match="frp boom"):
-        lifecycle.start_container(
-            {"image": "test:latest", "uid": str(uuid.uuid4()), "max_time": 60},
-            config,
-        )
-
+    lifecycle.start_container(_payload(), config)
+    assert seen["usage"] == 0
     assert manager.get_usage_count() == 0

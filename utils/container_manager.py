@@ -118,10 +118,36 @@ class ContainerManager:
         with self._containers_lock:
             return self._real_container_count()
 
-    def get_usage_count(self) -> int:
+    def get_quota_snapshot(self) -> Dict[str, Any]:
+        """用量拆分（docker / local / pending）；排查虚高 100/100 时看 pending。"""
         with self._containers_lock:
             managed = self._docker_managed_count()
-            return max(self._real_container_count(), managed, 0) + self._pending_slots_locked()
+            local = self._real_container_count()
+            pending = self._pending_slots_locked()
+            active = max(local, managed, 0)
+            return {
+                "docker_managed": managed,
+                "local_cached": local,
+                "pending": pending,
+                "active": active,
+                "usage": active + pending,
+            }
+
+    def get_usage_count(self) -> int:
+        return int(self.get_quota_snapshot()["usage"])
+
+    def reap_stale_thread_reservations(self) -> None:
+        """创建入口调用：回收本线程上一请求漏释放的预留（勿放入 check_and_reserve）。"""
+        pending_n = len(getattr(_quota_thread_local, "pending_ids", None) or [])
+        shared_n = len(getattr(_quota_thread_local, "reservation_ids", None) or [])
+        if not pending_n and not shared_n:
+            return
+        logger.warning("回收线程残留配额预留 pending=%s shared=%s", pending_n, shared_n)
+        while getattr(_quota_thread_local, "reservation_ids", None):
+            self._release_shared_quota_reservation()
+        while getattr(_quota_thread_local, "pending_ids", None):
+            self._release_local_pending(slots=1)
+        self.invalidate_managed_count_cache()
 
     def _prune_pending_locked(self) -> int:
         """丢弃过期的进程内预留；调用方必须已持有 `_containers_lock`。"""
@@ -275,13 +301,24 @@ class ContainerManager:
         except Exception as exc:
             logger.warning("释放共享配额预留失败: %s", exc)
 
+    def _deny_reserve(self, reason: str, max_containers: int, slots: int) -> bool:
+        logger.warning(
+            "拒绝配额预留 (%s) slots=%s max=%s snapshot=%s",
+            reason,
+            slots,
+            max_containers,
+            self.get_quota_snapshot(),
+        )
+        return False
+
     def check_and_reserve(self, max_containers: int, slots: int = 1) -> bool:
         slots = max(1, int(slots))
         managed_count = self._docker_managed_count()
         if managed_count < 0:
-            # 真实占用查不出来时一律拒绝：宁可少发，也不能在未知基数上超额下发。
+            # 查不出真实占用时拒绝：宁可少发，也不能在未知基数上超额。
             logger.error("Docker 受管容器数量未知，拒绝本次创建请求（slots=%s）", slots)
             return False
+
         reservation_id = None
         if getattr(config, "ENABLE_SHARED_QUOTA", True):
             try:
@@ -293,34 +330,35 @@ class ContainerManager:
                     managed_count=managed_count,
                 )
                 if reservation_id is None:
-                    return False
+                    return self._deny_reserve("shared", max_containers, slots)
             except Exception as exc:
                 logger.warning("共享配额预留失败，回退到进程内计数: %s", exc)
                 reservation_id = None
 
         with self._containers_lock:
-            # 在锁内重新取一次，避免用锁外读到的陈旧计数做判定
-            # 未知（-1）不参与 max，交由上面的拒绝分支兜住
+            # 锁内重读，避免锁外陈旧计数；未知（-1）已在上面拒绝
             active_count = max(self._real_container_count(), self._docker_managed_count(), 0)
             pending = self._pending_slots_locked()
-            if active_count + pending + slots > max_containers:
+            if active_count + pending + slots <= max_containers:
+                pending_id = str(uuid.uuid4())
+                self._pending_entries[pending_id] = {
+                    "slots": slots,
+                    "created_at": time.time(),
+                }
+                self._push_pending_id(pending_id)
                 if reservation_id is not None:
-                    try:
-                        from utils.quota_store import get_shared_quota_store
+                    self._push_quota_reservation(reservation_id)
+                return True
 
-                        get_shared_quota_store().release(reservation_id)
-                    except Exception as exc:
-                        logger.warning("回滚共享配额预留失败: %s", exc)
-                return False
-            pending_id = str(uuid.uuid4())
-            self._pending_entries[pending_id] = {
-                "slots": slots,
-                "created_at": time.time(),
-            }
-            self._push_pending_id(pending_id)
-            if reservation_id is not None:
-                self._push_quota_reservation(reservation_id)
-            return True
+        # 锁外回滚/打日志，避免 get_quota_snapshot 重入 _containers_lock
+        if reservation_id is not None:
+            try:
+                from utils.quota_store import get_shared_quota_store
+
+                get_shared_quota_store().release(reservation_id)
+            except Exception as exc:
+                logger.warning("回滚共享配额预留失败: %s", exc)
+        return self._deny_reserve("local", max_containers, slots)
 
     def release_reservation(self, slots: int = 1):
         slots = max(1, int(slots))
@@ -329,10 +367,8 @@ class ContainerManager:
         self.invalidate_managed_count_cache()
 
     def consume_reservation(self, slots: int = 1):
-        slots = max(1, int(slots))
-        self._release_shared_quota_reservation()
-        self._release_local_pending(slots)
-        self.invalidate_managed_count_cache()
+        # 与 release 同操作：落盘后清 pending，共享侧 release 会短抬 managed_floor
+        self.release_reservation(slots=slots)
 
     def add_container(self, container_id: str, container: Container, *, consume_reservation: bool = True):
         """缓存容器对象；创建流程成功时可消费一个预留名额。"""
@@ -738,7 +774,6 @@ class ContainerManager:
             from infra.docker import ensure_client
             from utils.port_utils import collect_host_ports_from_containers, sync_host_ports_from_docker
 
-            # 顺手清掉过期幽灵 pending：共享配额文件 TTL 到了也会空，两边必须对齐。
             with self._containers_lock:
                 self._prune_pending_locked()
 
@@ -748,6 +783,12 @@ class ContainerManager:
                 return 0
 
             managed = client.containers.list(all=True, filters={"label": "moegate.managed=true"})
+            with self._managed_count_lock:
+                self._managed_count_cache = {"at": time.time(), "value": len(managed)}
+            snap = self.get_quota_snapshot()
+            if snap["pending"]:
+                logger.info("配额对账 %s", snap)
+
             seen_ids = set()
             for container in managed:
                 container_id = container.id

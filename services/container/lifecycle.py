@@ -683,33 +683,35 @@ def _preflight_project(docker_file_path: str, response_data) -> None:
         item.setdefault("lint_warnings", texts)
 
 
+def _begin_create(data: Dict[str, Any], app_config: AppConfig):
+    """校验参数、回收线程残留预留并占名额。"""
+    if not ensure_client():
+        raise DockerConnectionError()
+    manager = get_container_manager()
+    manager.reap_stale_thread_reservations()
+    params = extract_and_validate_data(data, app_config)
+    slots = _creation_slot_count(params)
+    if not manager.check_and_reserve(app_config.MAX_CONTAINERS, slots=slots):
+        raise ContainerLimitExceededError(manager.get_usage_count(), app_config.MAX_CONTAINERS)
+    return manager, params, slots
+
+
+def _finish_created(response_data, data, app_config, params, lint_path=None) -> None:
+    """落盘后的附带步骤（不再占用配额 pending）。"""
+    _apply_frp_configs(response_data, data, app_config)
+    _apply_traffic_capture(response_data, app_config, params)
+    if lint_path:
+        _preflight_project(lint_path, response_data)
+    _apply_connection_summary(response_data, app_config)
+    _notify_created(response_data)
+
+
 def start_container(data: Dict[str, Any], app_config: AppConfig = None) -> Dict[str, Any]:
-    """启动容器
-
-    Args:
-        data: 包含容器配置的字典，必须包含'path'字段
-        app_config: 应用配置对象，默认使用全局配置
-
-    Returns:
-        Dict[str, Any]: 容器信息字典或字典列表
-
-    Raises:
-        ContainerServiceError: 容器服务相关错误
-    """
+    """启动容器。落盘即 consume；创建失败才 release。"""
     if app_config is None:
         app_config = default_config
 
-    client = ensure_client()
-    if not client:
-        raise DockerConnectionError()
-
-    manager = get_container_manager()
-    params = extract_and_validate_data(data, app_config)
-    slots = _creation_slot_count(params)
-
-    if not manager.check_and_reserve(app_config.MAX_CONTAINERS, slots=slots):
-        raise ContainerLimitExceededError(manager.get_usage_count(), app_config.MAX_CONTAINERS)
-
+    manager, params, slots = _begin_create(data, app_config)
     from core import metrics
 
     lint_path = None
@@ -718,8 +720,8 @@ def start_container(data: Dict[str, Any], app_config: AppConfig = None) -> Dict[
             if params["source_mode"] == "image":
                 response_data = start_from_image(app_config=app_config, **params)
             else:
-                params['path'] = validate_path(params['path'])
-                lint_path = get_docker_file_path(params['path'])
+                params["path"] = validate_path(params["path"])
+                lint_path = get_docker_file_path(params["path"])
                 response_data = start_container_from_source(lint_path, app_config=app_config, **params)
     except Exception:
         manager.release_reservation(slots=slots)
@@ -727,49 +729,30 @@ def start_container(data: Dict[str, Any], app_config: AppConfig = None) -> Dict[
         metrics.inc("moegate_container_create_failures_total")
         raise
 
-    # 容器已落盘：后半段（FRP / 取证 / preflight / connection）无论成败都必须
-    # consume，否则进程内 pending 会幽灵占满，而共享配额文件可能早已 TTL 清空。
-    try:
-        _apply_frp_configs(response_data, data, app_config)
-        _apply_traffic_capture(response_data, app_config, params)
-        if lint_path:
-            _preflight_project(lint_path, response_data)
-        _apply_connection_summary(response_data, app_config)
-        _notify_created(response_data)
-        metrics.inc("moegate_container_create_total", result="success")
-        return response_data
-    finally:
-        manager.consume_reservation(slots=slots)
+    manager.consume_reservation(slots=slots)
+    _finish_created(response_data, data, app_config, params, lint_path)
+    metrics.inc("moegate_container_create_total", result="success")
+    return response_data
 
 
 def start_container_streaming(data, app_config=None):
-    """启动容器（流式版本），以生成器方式返回构建日志。
+    """流式启动：构建日志 yield；落盘即 consume。
 
     Yields:
-        str | dict: 日志行或最终容器信息字典。
+        str | dict: 日志行或最终容器信息。
     """
     if app_config is None:
         app_config = default_config
 
-    client = ensure_client()
-    if not client:
-        raise DockerConnectionError()
-
-    manager = get_container_manager()
-    params = extract_and_validate_data(data, app_config)
-    slots = _creation_slot_count(params)
-
-    if not manager.check_and_reserve(app_config.MAX_CONTAINERS, slots=slots):
-        raise ContainerLimitExceededError(manager.get_usage_count(), app_config.MAX_CONTAINERS)
-
+    manager, params, slots = _begin_create(data, app_config)
     response_data = None
     lint_path = None
     try:
         if params["source_mode"] == "image":
             stream_iter = start_from_image_streaming(app_config=app_config, **params)
         else:
-            params['path'] = validate_path(params['path'])
-            lint_path = get_docker_file_path(params['path'])
+            params["path"] = validate_path(params["path"])
+            lint_path = get_docker_file_path(params["path"])
             stream_iter = start_container_from_source_streaming(lint_path, app_config=app_config, **params)
 
         for item in stream_iter:
@@ -778,20 +761,15 @@ def start_container_streaming(data, app_config=None):
             else:
                 yield item
     except (GeneratorExit, Exception):
-        # GeneratorExit 不是 Exception 的子类：客户端中断 SSE 时会抛出它，
-        # 少了这一支，名额与共享预留就永远不会被回收。
+        # GeneratorExit 不是 Exception 子类；SSE 断开必须同样 release。
         manager.release_reservation(slots=slots)
         raise
 
-    # 与非流式一致：容器已建好后半段抛错也不能漏掉 pending。
-    try:
-        _apply_frp_configs(response_data, data, app_config)
-        _apply_traffic_capture(response_data, app_config, params)
-        if lint_path:
-            _preflight_project(lint_path, response_data)
-        _apply_connection_summary(response_data, app_config)
-        _notify_created(response_data)
-        yield response_data
-    finally:
-        manager.consume_reservation(slots=slots)
+    if response_data is None:
+        manager.release_reservation(slots=slots)
+        return
+
+    manager.consume_reservation(slots=slots)
+    _finish_created(response_data, data, app_config, params, lint_path)
+    yield response_data
 

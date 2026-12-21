@@ -70,6 +70,28 @@ def test_pending_reservation_expires_by_ttl(manager, monkeypatch):
     assert manager.check_and_reserve(100, slots=1)
 
 
+def test_stale_thread_reservation_is_reaped_before_next_reserve(manager):
+    """创建入口 reap：清上一请求残留（不进 check_and_reserve，以免误伤同线程多预留）。"""
+    assert manager.check_and_reserve(100, slots=3)
+    assert manager.get_usage_count() == 3
+    manager.reap_stale_thread_reservations()
+    assert manager.get_usage_count() == 0
+    assert manager.check_and_reserve(100, slots=1)
+    assert manager.get_quota_snapshot()["pending"] == 1
+
+
+def test_quota_snapshot_splits_docker_and_pending(manager):
+    manager.add_container("c1", _mock_container("c1"), consume_reservation=False)
+    assert manager.check_and_reserve(100, slots=2)
+    assert manager.get_quota_snapshot() == {
+        "docker_managed": 0,
+        "local_cached": 1,
+        "pending": 2,
+        "active": 1,
+        "usage": 3,
+    }
+
+
 def test_single_container_create_consumes_reserved_slot(manager):
     assert manager.check_and_reserve(100, slots=1)
     manager.add_container("c1", _mock_container("c1"), consume_reservation=True)
