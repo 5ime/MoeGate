@@ -8,9 +8,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
+import utils.quota_store as quota_store
 from config import config
 from utils.container_manager import ContainerManager
-import utils.quota_store as quota_store
 
 
 @pytest.fixture
