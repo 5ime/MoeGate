@@ -291,14 +291,29 @@ def test_shared_quota_store_reserve_and_release(tmp_path, monkeypatch):
     assert first
     second = store.try_reserve(slots=2, max_containers=3, managed_count=1)
     assert second is None
+    # 失败回滚：不抬 floor，名额立刻可再抢
     store.release(first)
-    # release 后抬高 managed_floor：对端仍读到旧 managed_count=1 时不能再挤进去
+    retry = store.try_reserve(slots=2, max_containers=3, managed_count=1)
+    assert retry
+    # 落盘消费：抬高 floor，对端仍读到旧 managed_count=1 时不能再挤进去
+    store.consume(retry)
     assert store.try_reserve(slots=1, max_containers=3, managed_count=1) is None
     # Docker 计数已追上（1+2=3）时 floor 不造成双重扣减，但仍满额
     assert store.try_reserve(slots=1, max_containers=3, managed_count=3) is None
     # 有空位时可以继续预留
     third = store.try_reserve(slots=1, max_containers=4, managed_count=3)
     assert third
+    store.release(third)
+
+    # 并发同 baseline 的 consume 必须累加 floor，不能卡在 +1
+    a = store.try_reserve(slots=1, max_containers=10, managed_count=0)
+    b = store.try_reserve(slots=1, max_containers=10, managed_count=0)
+    assert a and b
+    store.consume(a)
+    store.consume(b)
+    reservations, floor = store._load_state()
+    assert store._pending_slots(reservations) == 0
+    assert store._active_floor(floor) >= 2
 
 
 def test_get_shared_quota_store_uses_allowed_base_dir(tmp_path, monkeypatch):
