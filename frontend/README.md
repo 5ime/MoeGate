@@ -19,9 +19,13 @@ npm run dev
 
 启动后访问 `http://127.0.0.1:5173`。`/api` 请求会通过 Vite proxy 自动转发到后端（默认 `http://127.0.0.1:8080`）。
 
-如需指向其他后端地址：
+如需指向其他后端地址，可复制 `.env.example` 为 `.env` 后修改，或临时用环境变量覆盖：
 
 ```bash
+cp .env.example .env
+# 编辑 VITE_DEV_API_TARGET=http://192.168.1.100:8080
+
+# 或一次性覆盖（优先级高于 .env）
 VITE_DEV_API_TARGET=http://192.168.1.100:8080 npm run dev
 ```
 
@@ -47,7 +51,7 @@ npm test
 
 | 变量 | 说明 |
 |------|------|
-| `VITE_DEV_API_TARGET` | 开发模式下 Vite proxy 转发的后端地址（默认 `http://127.0.0.1:8080`） |
+| `VITE_DEV_API_TARGET` | 开发模式下 Vite proxy 转发的后端地址（默认 `http://127.0.0.1:8080`；可读 `.env` / shell 环境变量） |
 | `VITE_API_BASE` | 生产模式下前端请求的 API 基础地址（留空则使用 `window.location.origin`） |
 
 WebUI 认证固定为 Cookie Session 模式（登录后写入 HttpOnly Cookie），无需额外构建变量。

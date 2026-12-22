@@ -1,11 +1,10 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
-const devApiTarget = process.env.VITE_DEV_API_TARGET || 'http://127.0.0.1:8080';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 function moegateBuildInfoPlugin() {
@@ -69,21 +68,26 @@ function moegatePrecompressPlugin() {
   };
 }
 
-export default defineConfig({
-  plugins: [vue(), moegateBuildInfoPlugin(), moegatePrecompressPlugin()],
-  base: '/static/',
-  build: {
-    outDir: '../static',
-    emptyOutDir: true,
-  },
-  server: {
-    host: '127.0.0.1',
-    port: 5173,
-    proxy: {
-      '/api': {
-        target: devApiTarget,
-        changeOrigin: true,
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, __dirname, 'VITE_');
+  const devApiTarget = env.VITE_DEV_API_TARGET || 'http://127.0.0.1:8080';
+
+  return {
+    plugins: [vue(), moegateBuildInfoPlugin(), moegatePrecompressPlugin()],
+    base: '/static/',
+    build: {
+      outDir: '../static',
+      emptyOutDir: true,
+    },
+    server: {
+      host: '127.0.0.1',
+      port: 5173,
+      proxy: {
+        '/api': {
+          target: devApiTarget,
+          changeOrigin: true,
+        },
       },
     },
-  },
+  };
 });
