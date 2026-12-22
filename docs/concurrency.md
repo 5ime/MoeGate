@@ -1,75 +1,62 @@
 # 并发模型与关键契约
 
-MoeGate 是单进程多线程服务：Flask 请求线程、后台 reconcile 线程、到期调度线程、销毁线程池会同时操作同一批 Docker 资源。下面记录各处加锁的原因，以及几条**不能随意改**的契约——这些都是排查"偶发失败"时最先要对齐的地方。
+MoeGate 是单进程多线程服务：Flask 请求线程、后台 reconcile、到期调度、销毁线程池会同时操作同一批 Docker 资源。下列契约排查「偶发失败」时优先对齐。
 
 ## 线程与执行器
 
 | 角色 | 位置 | 说明 |
 |------|------|------|
-| 请求线程 | Flask | 创建/续期/销毁容器，全部走 `services/container/lifecycle.py` |
-| reconcile 线程 | `ContainerManager.start_reconcile_worker` | 周期扫描受管容器，重建缓存与到期时间 |
-| 到期调度线程 | `ContainerManager._ensure_scheduler` | 全局**只有一个**，用 `Event.wait` 等堆顶最早到期项 |
-| 到期执行池 | `container_manager._expiry_executor` | 真正跑销毁回调，避免慢 Docker 调用卡住调度 |
-| 取证启动池 | `lifecycle._capture_executor` | 后台拉起 tcpdump sidecar，创建接口不等它 |
-| 销毁任务池 | `utils/destroy.py::_destroy_executor` | 异步销毁容器，带任务状态与去重 |
-| 清理任务池 | `utils/destroy.py::_cleanup_executor` | Compose 项目网络清理 |
+| 请求线程 | Flask | 创建/续期/销毁走 `lifecycle.py` |
+| reconcile | `ContainerManager.start_reconcile_worker` | 周期重建缓存与到期时间 |
+| 到期调度 | `ContainerManager._ensure_scheduler` | 全局一条，等堆顶最早到期项 |
+| 到期执行池 | `_expiry_executor` | 慢 Docker 删除不堵调度 |
+| 取证启动池 | `lifecycle._capture_executor` | 后台拉 sidecar |
+| 销毁/清理池 | `utils/destroy.py` | 异步销毁与 Compose 网络清理 |
 
-## 契约一：容器名额由创建入口统一消费
+**运行形态**：`gunicorn -w 1 -k gthread`（镜像已如此）；API 跑 Linux（Docker/WSL）。多副本才需共享 `ALLOWED_BASE_DIR` + `ENABLE_SHARED_QUOTA`。不做 pending↔Docker 持续对账。
 
-`check_and_reserve` 同时占共享文件预留与进程内 `_pending_entries`，由 `lifecycle` 创建入口负责收尾：
+## 契约一：名额由创建入口统一收尾
 
-1. 入口先 `reap_stale_thread_reservations`（gunicorn 线程复用时清上一请求残留）
-2. 创建失败 / SSE 落盘前断开 → `release_reservation`
-3. **落盘即 `consume_reservation`**（先于 FRP/取证/preflight），避免 pending 与 Docker 双重计数
+`check_and_reserve` 同时占共享文件预留与进程内 `_pending_entries`，由 `lifecycle` 收尾：
 
-600s TTL 只做兜底。共享文件必须在 `ALLOWED_BASE_DIR/.moegate/`（无参不得 `abspath('')`→cwd）。登记容器不扣名额。拒绝预留与 reconcile 打 `get_quota_snapshot()`，区分真满与幽灵 pending。
+1. 入口先 `reap_stale_thread_reservations`（线程复用清残留）
+2. 失败 / SSE 落盘前断开 → `release`（只删预留，不抬 `managed_floor`）
+3. 落盘即 `consume`（先于 FRP/取证；共享侧短抬 floor，且按 `max(floor, baseline)+slots` 累加）
+4. 共享层已占 Docker 名额时，本地门闩只看本进程缓存+pending
 
-## 契约二：端口靠"预留"互斥，且有 TTL 兜底
+600s TTL 仅兜底。共享文件在 `ALLOWED_BASE_DIR/.moegate/`。登记容器不扣名额。
 
-`utils/port_utils.py` 里 `_allocating_ports` 记录"已分配但容器尚未绑定"的端口，其他线程不会选中它们。两点约束：
+## 契约二：端口预留 + TTL
 
-- 候选的 socket 探测**放在锁外**执行。这是最慢的一步，放在锁里会把所有分配请求串行堵住。
-- 预留带 600 秒 TTL。异常路径漏掉 `release_port` 时最多影响 10 分钟，不会像以前那样把端口永久占死。
+`_allocating_ports` 互斥「已分配未绑定」端口；socket 探测放锁外；600s TTL 兜底泄漏；探测失败进 `_blocked_ports` 短拉黑。
 
-探测失败的端口进 `_blocked_ports` 短期拉黑，避免在端口池较满时反复重试同一个端口。
+## 契约三：单一到期调度器
 
-## 契约三：到期销毁用单一调度器
+到期时间进最小堆，一条调度线程 `Event.wait` 堆顶；惰性删除失效项；真正销毁进线程池。reconcile 周期兜底。
 
-几百台靶机如果每台一个 `threading.Timer`，就是几百个常驻线程。现在所有到期时间放在一个最小堆里，只留一条调度线程等堆顶（最早到期）：
+## 契约四：Docker 占用未知则拒绝
 
-- 续期、销毁、取消定时器都会让堆里的旧条目失效，采用惰性删除（弹出时校验）；
-- 调度线程先 `clear()` 再算下一个到期点，接着 `Event.wait(delay)`：注册新到期项只需 `set()` 一次，不必 cancel 再新建线程，一次 compose 建 6 台也不会创建 6 个线程；
-- 到期后在**线程池**里执行销毁回调，一次慢删除不会阻塞后续容器的到期处理；
-- reconcile 仍会周期性兜底，即使调度线程出问题也不会漏销毁。
+`_docker_managed_count()` 返回 **-1** 表示查不出；`check_and_reserve` 直接拒绝，绝不当 0。
 
-## 契约四：查不到占用就拒绝，不能当成 0
+## 契约五：Docker 客户端延迟关闭
 
-`ContainerManager._docker_managed_count()` 用 **-1** 表示"查不出来"（Docker 不可用、从未成功查询过且没有上次结果）。 `check_and_reserve` 遇到 -1 **直接拒绝创建**：
+`ensure_client()` 健康期内无锁快路径；失败旧客户端延迟 60s 关闭，避免正在用的线程中途失败。
 
-- 把 -1 当 0 会把配额算得极其宽松，多副本并发开考时必然超额下发；
-- 查不出真实占用说明 Docker 链路已经异常，此时放行没有任何意义。
-
-## 契约五：Docker 客户端不能在别人用时被关闭
-
-`infra/docker.py` 的 `ensure_client()` 有两条路径：客户端存在且未到健康检查周期时**无锁**直接返回，否则进锁重建/探活。锁内 `ping()` 是一次真实 socket 往返，如果每个调用点都排队等它，32 个 worker 线程会在最热的路径上相互阻塞。
-
-健康检查失败时，旧客户端进入退役队列**延迟 60 秒**关闭，而不是立即 `close()`——否则正在用它发请求的线程会中途失败。快路径正因为有这个宽限期，才敢直接返回无锁读到的引用。
-
-## 其他锁的职责边界
+## 锁边界
 
 | 锁 | 保护对象 |
 |----|----------|
-| `ContainerManager._containers_lock` | `_containers` 与 `_pending_entries` |
-| `ContainerManager._lifecycle_lock` | `_counts` 与 `_expires_at`（必须同一把：续期会同时改两者） |
-| `ContainerManager._timers_lock` | 到期堆（调度线程与注册方共用） |
-| `ContainerManager._managed_count_lock` | Docker 受管容器数量的 2 秒 TTL 缓存 |
-| `port_utils._port_allocation_lock` | 端口预留、拉黑集合、Docker 同步端口 |
-| `tap._TAP_LOCK` | sidecar 的"清残留 → 创建"关键区（sidecar 名按靶机 id 固定，并发会撞名） |
-| `quota_store._file_lock` | 跨进程配额文件 |
+| `_containers_lock` | `_containers` / `_pending_entries` |
+| `_lifecycle_lock` | `_counts` 与 `_expires_at` |
+| `_timers_lock` | 到期堆 |
+| `_managed_count_lock` | Docker 计数 2s 缓存 |
+| `port_utils._port_allocation_lock` | 端口预留/拉黑 |
+| `tap._TAP_LOCK` | sidecar 清残留→创建 |
+| `exclusive_file_lock` | 跨进程配额文件（同进程另有 RLock） |
 
-## 已知的取舍
+## 取舍
 
-- 受管容器数量有 2 秒缓存：本进程新建的部分由进程内 pending 覆盖，跨进程由配额文件锁覆盖，所以短缓存不会导致超额。
-- pending TTL 600s 兜底；主路径靠落盘即 consume + 线程残留回收。
-- 到期销毁是异步的：调度线程发现到期后交给线程池执行，不保证"到点即删"的严格时序。
-- 取证 sidecar 的创建仍是串行的（同一把锁）：它保证不会出现孤儿 sidecar，但已从创建接口里挪到后台池，不影响靶机下发的响应时间。
+- Docker 计数 2s 缓存：本进程靠 pending，跨进程靠共享文件+floor
+- 到期销毁异步，不保证到点即删
+- sidecar 创建串行（防撞名），已挪出创建热路径
+- 高压回归：`tests/test_quota_concurrency.py`

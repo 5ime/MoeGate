@@ -13,12 +13,10 @@ from utils.file_lock import exclusive_file_lock
 
 logger = logging.getLogger(__name__)
 
-# 创建中预留最长存活时间（异常路径未 release 时的兜底）
-# 进程内 _pending_entries 使用同一 TTL，避免共享文件已清空而本地幽灵占用卡死。
+# 预留 TTL（异常未 release 的兜底）；进程内 pending 共用，避免共享已空本地幽灵占满。
 RESERVATION_TTL_SECONDS = 600
-_RESERVATION_TTL_SECONDS = RESERVATION_TTL_SECONDS
-# 消费后抬高 managed_floor 的窗口：覆盖本机 2s 计数缓存 + Docker list 滞后
-_RELEASE_GRACE_SECONDS = 8
+# consume 后抬 floor 的窗口：盖住 2s Docker 计数缓存 + list 滞后
+_FLOOR_GRACE_SECONDS = 8
 
 _store: Optional["SharedQuotaStore"] = None
 _store_base_dir: Optional[str] = None
@@ -85,8 +83,7 @@ class SharedQuotaStore:
         self,
         reservations: Dict[str, Dict[str, Any]],
     ) -> Dict[str, Dict[str, Any]]:
-        now = int(time.time())
-        cutoff = now - _RESERVATION_TTL_SECONDS
+        cutoff = int(time.time()) - RESERVATION_TTL_SECONDS
         kept: Dict[str, Dict[str, Any]] = {}
         for reservation_id, entry in reservations.items():
             slots = int(entry.get("slots") or 0)
@@ -137,7 +134,14 @@ class SharedQuotaStore:
             return reservation_id
 
     def release(self, reservation_id: str) -> None:
-        """结束预留：删除条目并短时抬高 managed_floor，堵住跨实例计数空洞。"""
+        """创建失败/回滚：只删预留，不抬 floor（容器并未落地）。"""
+        self._finish_reservation(reservation_id, raise_floor=False)
+
+    def consume(self, reservation_id: str) -> None:
+        """创建落盘：删预留并短抬 managed_floor，堵住对端读到陈旧 Docker 计数的窗口。"""
+        self._finish_reservation(reservation_id, raise_floor=True)
+
+    def _finish_reservation(self, reservation_id: str, *, raise_floor: bool) -> None:
         reservation_id = str(reservation_id or "").strip()
         if not reservation_id:
             return
@@ -149,13 +153,15 @@ class SharedQuotaStore:
                 self._save_state(reservations, managed_floor)
                 return
 
-            now = int(time.time())
-            expected_min = int(entry.get("baseline_managed") or 0) + int(entry.get("slots") or 0)
-            current_floor = self._active_floor(managed_floor, now)
-            managed_floor = {
-                "value": max(current_floor, expected_min),
-                "expires_at": now + _RELEASE_GRACE_SECONDS,
-            }
+            if raise_floor:
+                now = int(time.time())
+                slots = max(0, int(entry.get("slots") or 0))
+                baseline = int(entry.get("baseline_managed") or 0)
+                # 累加：同 baseline 并发 consume 不能都写成 baseline+slots（会卡在 +1）
+                managed_floor = {
+                    "value": max(self._active_floor(managed_floor, now), baseline) + slots,
+                    "expires_at": now + _FLOOR_GRACE_SECONDS,
+                }
             self._save_state(reservations, managed_floor)
 
 

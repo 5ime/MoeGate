@@ -1,5 +1,5 @@
-# 生产推荐叠加 deploy/compose/socket-proxy.example.yml，限制 Docker API 高危操作。
-# 详见 docs/deploy.md#docker-socket-proxyh1-缓解
+# 生产推荐叠加 deploy/compose/socket-proxy.example.yml（见 docs/deploy.md）。
+# gunicorn -w 1；默认单副本。scale 前须共享 moegate-data 并开 ENABLE_SHARED_QUOTA。
 services:
   moegate:
     build:

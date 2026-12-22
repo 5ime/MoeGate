@@ -144,7 +144,7 @@ class ContainerManager:
             return
         logger.warning("回收线程残留配额预留 pending=%s shared=%s", pending_n, shared_n)
         while getattr(_quota_thread_local, "reservation_ids", None):
-            self._release_shared_quota_reservation()
+            self._finish_shared_quota(consume=False)
         while getattr(_quota_thread_local, "pending_ids", None):
             self._release_local_pending(slots=1)
         self.invalidate_managed_count_cache()
@@ -194,26 +194,26 @@ class ContainerManager:
                 remaining = 0
 
     @staticmethod
-    def _pop_pending_id() -> Optional[str]:
-        pending_ids = getattr(_quota_thread_local, "pending_ids", None)
-        if not pending_ids:
+    def _tls_pop(attr: str) -> Optional[str]:
+        items = getattr(_quota_thread_local, attr, None)
+        if not items:
             return None
-        pending_id = pending_ids.pop()
-        if not pending_ids:
-            delattr(_quota_thread_local, "pending_ids")
-        return pending_id
+        value = items.pop()
+        if not items:
+            delattr(_quota_thread_local, attr)
+        return value
 
     @staticmethod
-    def _push_pending_id(pending_id: str) -> None:
-        pending_ids = getattr(_quota_thread_local, "pending_ids", None)
-        if pending_ids is None:
-            pending_ids = []
-            _quota_thread_local.pending_ids = pending_ids
-        pending_ids.append(pending_id)
+    def _tls_push(attr: str, value: str) -> None:
+        items = getattr(_quota_thread_local, attr, None)
+        if items is None:
+            items = []
+            setattr(_quota_thread_local, attr, items)
+        items.append(value)
 
     def _release_local_pending(self, slots: int = 1) -> None:
         """结束本次创建对应的进程内预留（consume / release 共用）。"""
-        pending_id = self._pop_pending_id()
+        pending_id = self._tls_pop("pending_ids")
         with self._containers_lock:
             self._prune_pending_locked()
             if pending_id and pending_id in self._pending_entries:
@@ -270,36 +270,19 @@ class ContainerManager:
         return -1
 
     @staticmethod
-    def _pop_quota_reservation() -> Optional[str]:
-        reservation_ids = getattr(_quota_thread_local, "reservation_ids", None)
-        if not reservation_ids:
-            return None
-        reservation_id = reservation_ids.pop()
-        if not reservation_ids:
-            delattr(_quota_thread_local, "reservation_ids")
-        return reservation_id
-
-    @staticmethod
-    def _push_quota_reservation(reservation_id: str) -> None:
-        reservation_ids = getattr(_quota_thread_local, "reservation_ids", None)
-        if reservation_ids is None:
-            reservation_ids = []
-            _quota_thread_local.reservation_ids = reservation_ids
-        reservation_ids.append(reservation_id)
-
-    @staticmethod
-    def _release_shared_quota_reservation() -> None:
+    def _finish_shared_quota(*, consume: bool) -> None:
         if not getattr(config, "ENABLE_SHARED_QUOTA", True):
             return
-        reservation_id = ContainerManager._pop_quota_reservation()
+        reservation_id = ContainerManager._tls_pop("reservation_ids")
         if not reservation_id:
             return
         try:
             from utils.quota_store import get_shared_quota_store
 
-            get_shared_quota_store().release(reservation_id)
+            store = get_shared_quota_store()
+            (store.consume if consume else store.release)(reservation_id)
         except Exception as exc:
-            logger.warning("释放共享配额预留失败: %s", exc)
+            logger.warning("%s共享配额预留失败: %s", "消费" if consume else "释放", exc)
 
     def _deny_reserve(self, reason: str, max_containers: int, slots: int) -> bool:
         logger.warning(
@@ -315,7 +298,6 @@ class ContainerManager:
         slots = max(1, int(slots))
         managed_count = self._docker_managed_count()
         if managed_count < 0:
-            # 查不出真实占用时拒绝：宁可少发，也不能在未知基数上超额。
             logger.error("Docker 受管容器数量未知，拒绝本次创建请求（slots=%s）", slots)
             return False
 
@@ -336,21 +318,24 @@ class ContainerManager:
                 reservation_id = None
 
         with self._containers_lock:
-            # 锁内重读，避免锁外陈旧计数；未知（-1）已在上面拒绝
-            active_count = max(self._real_container_count(), self._docker_managed_count(), 0)
+            local_cached = self._real_container_count()
+            # 共享层已按 Docker 占额时本地只看缓存，避免与共享层双计
+            active = local_cached if reservation_id is not None else max(
+                local_cached, self._docker_managed_count(), 0
+            )
             pending = self._pending_slots_locked()
-            if active_count + pending + slots <= max_containers:
+            if active + pending + slots <= max_containers:
                 pending_id = str(uuid.uuid4())
                 self._pending_entries[pending_id] = {
                     "slots": slots,
                     "created_at": time.time(),
                 }
-                self._push_pending_id(pending_id)
+                self._tls_push("pending_ids", pending_id)
                 if reservation_id is not None:
-                    self._push_quota_reservation(reservation_id)
+                    self._tls_push("reservation_ids", reservation_id)
                 return True
 
-        # 锁外回滚/打日志，避免 get_quota_snapshot 重入 _containers_lock
+        # 锁外回滚，避免 get_quota_snapshot 重入 _containers_lock
         if reservation_id is not None:
             try:
                 from utils.quota_store import get_shared_quota_store
@@ -360,15 +345,19 @@ class ContainerManager:
                 logger.warning("回滚共享配额预留失败: %s", exc)
         return self._deny_reserve("local", max_containers, slots)
 
-    def release_reservation(self, slots: int = 1):
+    def _finish_reservation(self, slots: int = 1, *, consume: bool) -> None:
         slots = max(1, int(slots))
-        self._release_shared_quota_reservation()
+        self._finish_shared_quota(consume=consume)
         self._release_local_pending(slots)
         self.invalidate_managed_count_cache()
 
+    def release_reservation(self, slots: int = 1):
+        """创建失败/断开：清预留，不抬 managed_floor。"""
+        self._finish_reservation(slots, consume=False)
+
     def consume_reservation(self, slots: int = 1):
-        # 与 release 同操作：落盘后清 pending，共享侧 release 会短抬 managed_floor
-        self.release_reservation(slots=slots)
+        """落盘成功：清预留；共享侧 consume 短抬 floor。"""
+        self._finish_reservation(slots, consume=True)
 
     def add_container(self, container_id: str, container: Container, *, consume_reservation: bool = True):
         """缓存容器对象；创建流程成功时可消费一个预留名额。"""

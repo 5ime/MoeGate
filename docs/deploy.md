@@ -86,6 +86,8 @@ MoeGate 使用内存状态与进程内调度，**只能单 worker**。线程数�
 gunicorn -w 1 -k gthread --threads 32 -b 0.0.0.0:8080 --timeout 120 app:app
 ```
 
+Docker 镜像 `CMD` 已是上述命令；Compose 默认单副本。扩副本须共享 `ALLOWED_BASE_DIR` 并开 `ENABLE_SHARED_QUOTA`（进程内状态仍不跨实例）。本地请在 Docker/WSL 跑 API。
+
 SSE 并发另有硬上限 `SSE_MAX_CONCURRENT_STREAMS`（默认 8），超出直接返回 429 + `Retry-After`，避免少量跟随把线程池占满、连登录都排不上。按实际人数调整线程数与这个上限，保持「线程数 > 流上限 + 10」左右。
 
 ## 配置说明
