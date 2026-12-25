@@ -337,6 +337,7 @@ def _iter_compose_start(
             service["_extra_networks"] = extra_networks
             service["_resolved_volumes"] = resolve_compose_service_volumes(compose_path, name, service)
 
+            built_image = None
             if service.get("build"):
                 build_path, dockerfile = _resolve_and_validate_compose_build(
                     compose_path,
@@ -348,29 +349,41 @@ def _iter_compose_start(
                         if line == "__IMAGE_READY__":
                             continue
                         yield f"[{name}] {line}"
+                    # 构建产物只存在于本机，不能再被 IMAGE_SOURCE 拼成远端镜像去拉取
+                    built_image = client.images.get(service["image"])
                 else:
                     logger.info("从 docker-compose 构建镜像，路径: %s", build_path)
-                    build_or_get_image(build_path, service["image"], dockerfile=dockerfile)
+                    built_image = build_or_get_image(build_path, service["image"], dockerfile=dockerfile)
+
+            if built_image is not None:
+                service["_resolved_image_id"] = built_image.id
 
             if streaming:
-                image_preview = resolve_image_reference(service["image"], getattr(app_config, "IMAGE_SOURCE", None))
-                yield f"[{name}] 正在检查镜像: {image_preview}"
-                image_stream = ensure_image_available_streaming(
-                    service["image"],
-                    app_config=app_config,
-                    client=client,
-                )
-                while True:
-                    try:
-                        line = next(image_stream)
-                        yield f"[{name}] {line}"
-                    except StopIteration as stop:
-                        _resolved_image, image_obj = stop.value
-                        break
-                service["_resolved_image_id"] = image_obj.id
+                if built_image is not None:
+                    yield f"[{name}] 使用本地构建镜像: {service['image']}"
+                else:
+                    image_preview = resolve_image_reference(
+                        service["image"],
+                        getattr(app_config, "IMAGE_SOURCE", None),
+                    )
+                    yield f"[{name}] 正在检查镜像: {image_preview}"
+                    image_stream = ensure_image_available_streaming(
+                        service["image"],
+                        app_config=app_config,
+                        client=client,
+                    )
+                    while True:
+                        try:
+                            line = next(image_stream)
+                            yield f"[{name}] {line}"
+                        except StopIteration as stop:
+                            _resolved_image, image_obj = stop.value
+                            break
+                    service["_resolved_image_id"] = image_obj.id
                 yield f"[{name}] 正在创建容器..."
-            # 同步路径不额外探测镜像：create_container_from_service 内部会走同一套
-            # ensure_image_available，提前调用只会多一次 Docker API 往返。
+            # 同步路径的远端镜像仍由 create_container_from_service 里的
+            # ensure_image_available 处理；本地构建的镜像已写入 _resolved_image_id，
+            # 不会再次套用 IMAGE_SOURCE 前缀去远端拉取。
 
             container = create_container_from_service(
                 service,

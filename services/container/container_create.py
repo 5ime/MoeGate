@@ -155,8 +155,20 @@ def cleanup_existing_container(client, container_name: str):
             )
             return
         logger.warning("删除已存在的受管同名容器: %s", container_name)
-        existing.stop()
-        existing.remove()
+        try:
+            existing.stop()
+            existing.remove()
+        except docker.errors.NotFound:
+            pass
+        try:
+            from utils.container_manager import get_container_manager
+
+            manager = get_container_manager()
+            manager.remove_container(existing.id)
+            manager.cancel_timer(existing.id)
+            manager.remove_count(existing.id)
+        except Exception as cache_exc:
+            logger.debug("清理同名容器缓存失败: %s", cache_exc)
     except docker.errors.NotFound:
         pass
     except docker.errors.APIError as exc:
@@ -283,4 +295,3 @@ def build_container_create_kwargs(
         create_kwargs["cap_drop"] = [str(item) for item in cap_drop if str(item).strip()]
 
     return create_kwargs
-

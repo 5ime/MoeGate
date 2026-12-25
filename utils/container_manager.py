@@ -6,7 +6,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Set
 
 from docker.models.containers import Container
 
@@ -379,6 +379,38 @@ class ContainerManager:
         if removed is not None:
             self.invalidate_managed_count_cache()
         return removed
+
+    def prune_stale_cached_containers(self, candidate_ids: List[str], present_ids: Set[str]) -> int:
+        """清理 Docker 中已不存在的本地容器缓存，避免幽灵缓存把配额卡到 100/100。
+
+        candidate_ids 必须是查询 Docker 之前取得的缓存 ID 快照，避免把查询期间
+        新建、尚未出现在 Docker 返回结果里的容器误删。
+        """
+        present = {str(container_id) for container_id in present_ids}
+        stale_ids = [
+            str(container_id)
+            for container_id in candidate_ids
+            if str(container_id) not in present
+        ]
+        if not stale_ids:
+            return 0
+
+        with self._containers_lock:
+            removed_ids = [
+                container_id
+                for container_id in stale_ids
+                if self._containers.pop(container_id, None) is not None
+            ]
+        if not removed_ids:
+            return 0
+
+        with self._lifecycle_lock:
+            for container_id in removed_ids:
+                self._expires_at.pop(container_id, None)
+                self._counts.pop(container_id, None)
+        self._wake.set()
+        self.invalidate_managed_count_cache()
+        return len(removed_ids)
 
     def get_all_containers(self) -> Dict[str, Container]:
         """获取容器字典副本（不含预留占位）。"""
@@ -771,17 +803,20 @@ class ContainerManager:
                 logger.warning("Docker 客户端不可用，跳过容器到期 reconcile")
                 return 0
 
+            previous_ids = self.get_container_ids()
             managed = client.containers.list(all=True, filters={"label": "moegate.managed=true"})
+            seen_ids = {str(container.id) for container in managed}
+            pruned = self.prune_stale_cached_containers(previous_ids, seen_ids)
+            if pruned:
+                logger.info("已清理本地缓存中不存在的受管容器: %d 个", pruned)
             with self._managed_count_lock:
                 self._managed_count_cache = {"at": time.time(), "value": len(managed)}
             snap = self.get_quota_snapshot()
             if snap["pending"]:
                 logger.info("配额对账 %s", snap)
 
-            seen_ids = set()
             for container in managed:
                 container_id = container.id
-                seen_ids.add(container_id)
                 self.add_container(container_id, container, consume_reservation=False)
                 self.restore_timer_from_container(container)
                 _report_unhealthy(container)
