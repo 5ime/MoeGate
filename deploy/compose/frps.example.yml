@@ -1,6 +1,6 @@
 services:
   frps:
-    image: snowdreamtech/frps:0.58.0
+    image: ${FRPS_IMAGE:-docker.1ms.run/snowdreamtech/frps:0.58.0}
     container_name: moegate-frps
     restart: unless-stopped
     volumes:

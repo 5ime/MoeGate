@@ -2,6 +2,10 @@
 
 本目录提供与根目录 `docker-compose.yml` **叠加使用**的示例文件，用于生产加固或可选组件。
 
+## 多架构镜像与镜像源
+
+示例中的基础镜像 / Socket Proxy / FRP 默认使用多架构镜像源 `docker.1ms.run`（`linux/amd64` 与 `linux/arm64` 共用同一 tag），可直接在 amd64 / arm64 主机上使用。如需更换镜像源，在 `.env` 中覆盖 `DOCKER_SOCKET_PROXY_IMAGE`、`FRPC_IMAGE`、`FRPS_IMAGE` 即可。
+
 ## Socket Proxy（推荐生产）
 
 MoeGate 经 `docker-socket-proxy` 访问 Docker，不直接挂载 `docker.sock`；代理侧禁用 EXEC、SWARM 等高危端点。

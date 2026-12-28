@@ -5,7 +5,7 @@ services:
       FRP_LOCAL_IP: host.docker.internal
 
   frpc:
-    image: snowdreamtech/frpc:0.58.0
+    image: ${FRPC_IMAGE:-docker.1ms.run/snowdreamtech/frpc:0.58.0}
     container_name: moegate-frpc
     restart: unless-stopped
     extra_hosts:

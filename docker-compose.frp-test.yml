@@ -9,7 +9,7 @@ services:
         condition: service_started
 
   frps:
-    image: snowdreamtech/frps:0.58.0
+    image: ${FRPS_IMAGE:-docker.1ms.run/snowdreamtech/frps:0.58.0}
     container_name: moegate-frps
     restart: unless-stopped
     volumes:
@@ -18,7 +18,7 @@ services:
       - "${FRP_SERVER_PORT:-7000}:7000"
 
   frpc:
-    image: snowdreamtech/frpc:0.58.0
+    image: ${FRPC_IMAGE:-docker.1ms.run/snowdreamtech/frpc:0.58.0}
     container_name: moegate-frpc
     restart: unless-stopped
     extra_hosts:

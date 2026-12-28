@@ -1,4 +1,5 @@
-FROM python:3.11-slim-bookworm
+ARG PYTHON_IMAGE=docker.1ms.run/library/python:3.11-slim-bookworm
+FROM ${PYTHON_IMAGE}
 
 COPY docker-entrypoint.sh /docker-entrypoint.sh
 COPY index.html /app/index.html

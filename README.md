@@ -56,6 +56,8 @@ cp .env.example .env   # 编辑 .env，API_KEY 可留空
 docker compose up -d --build
 ```
 
+Compose 构建默认使用国内多架构基础镜像源，`amd64` 与 `aarch64`/`arm64` 均可直接构建；镜像源覆盖与交叉构建见 [docs/deploy.md](docs/deploy.md)。
+
 裸机部署（Python 3.11，与 Docker 镜像一致）：
 
 ```bash

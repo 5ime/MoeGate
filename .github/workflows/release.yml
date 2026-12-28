@@ -113,6 +113,12 @@ jobs:
             exit 1
           fi
 
+      - name: Set up QEMU
+        if: inputs.publish_image
+        uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+
       - name: Set up Docker Buildx
         if: inputs.publish_image
         uses: docker/setup-buildx-action@v4
@@ -134,6 +140,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: |
             ${{ steps.image.outputs.name }}:${{ steps.release.outputs.version }}
@@ -148,7 +155,7 @@ jobs:
           IMAGE="${{ steps.image.outputs.name }}:${{ steps.release.outputs.version }}"
           for path in tests test frontend/test frontend/e2e frontend/test-results \
                       requirements-dev.txt docs; do
-            if docker run --rm --entrypoint test "$IMAGE" ! -e "/app/$path"; then
+            if docker run --rm --platform linux/amd64 --entrypoint test "$IMAGE" ! -e "/app/$path"; then
               echo "OK: /app/$path not in image"
             else
               echo "FAIL: /app/$path found in image"
@@ -161,7 +168,7 @@ jobs:
         run: |
           IMAGE="${{ steps.image.outputs.name }}:${{ steps.release.outputs.version }}"
           # 按文件名再查一遍：避免有人把测试放进了 .dockerignore 没覆盖到的目录
-          HITS=$(docker run --rm --entrypoint sh "$IMAGE" -c \
+          HITS=$(docker run --rm --platform linux/amd64 --entrypoint sh "$IMAGE" -c \
             'find /app \( -name "test_*.py" -o -name "*_test.py" -o -name "*.test.js" -o -name "*.spec.js" -o -name "conftest.py" \) 2>/dev/null')
           if [ -n "$HITS" ]; then
             echo "FAIL: test files found in image:"
@@ -181,6 +188,7 @@ jobs:
             # 只在真正推送镜像时才写 Docker 段：否则发布页会指向一个不存在的标签
             if [ "$PUBLISH_IMAGE" = "true" ]; then
               printf '## Docker\n\n```bash\ndocker pull %s:%s\n```\n\n' "$IMAGE" "$VERSION"
+              printf '镜像为多架构（linux/amd64、linux/arm64），`docker pull` 会自动选择当前主机架构。\n\n'
               printf '或在 `docker-compose.yml` 中将 `image` 改为：\n\n```yaml\nimage: %s:%s\n```\n\n' "$IMAGE" "$VERSION"
             fi
           } > "$RUNNER_TEMP/body.md"

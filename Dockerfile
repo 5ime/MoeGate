@@ -1,19 +1,21 @@
-# syntax=docker/dockerfile:1
-
 ARG NODE_IMAGE=node:22-alpine
 ARG PYTHON_IMAGE=python:3.11-slim
 
 FROM ${NODE_IMAGE} AS frontend
 WORKDIR /build/frontend
-RUN sed -i 's/dl-cdn.alpinelinux.org/mirrors.aliyun.com/g' /etc/apk/repositories
+ARG NPM_REGISTRY=https://registry.npmmirror.com
+RUN sed -i 's|dl-cdn.alpinelinux.org|mirrors.aliyun.com|g' /etc/apk/repositories
 COPY frontend/package.json frontend/package-lock.json ./
-RUN npm config set registry https://registry.npmmirror.com \
-    && npm ci --no-audit --no-fund
+# --include=optional 确保 linux/arm64 等平台的原生可选依赖（rolldown / lightningcss）被安装
+RUN npm ci --registry="${NPM_REGISTRY}" --include=optional --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
 FROM ${PYTHON_IMAGE} AS runtime
 WORKDIR /app
+ARG APT_MIRROR=mirrors.aliyun.com
+ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
+ARG PIP_TRUSTED_HOST=mirrors.aliyun.com
 
 LABEL org.opencontainers.image.title="MoeGate" \
       org.opencontainers.image.description="Lightweight Docker container gateway for CTF labs" \
@@ -24,16 +26,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 
-RUN sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources \
-    && sed -i 's|security.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources \
+RUN sed -i "s|deb.debian.org|${APT_MIRROR}|g; s|security.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list.d/debian.sources \
     && apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl gosu \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt ./
 RUN pip install --no-cache-dir \
-    -i https://mirrors.aliyun.com/pypi/simple/ \
-    --trusted-host mirrors.aliyun.com \
+    -i "${PIP_INDEX_URL}" \
+    --trusted-host "${PIP_TRUSTED_HOST}" \
     -r requirements.txt
 
 COPY . .

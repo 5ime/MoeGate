@@ -6,6 +6,7 @@
 |------|------|------|
 | Python | **3.11**（官方支持） | 裸机部署；Docker 镜像已固定 `python:3.11-slim` |
 | Docker Engine | 20.10+ | 需可访问 Docker Daemon |
+| 架构 | amd64 / arm64（aarch64） | Docker 基础镜像与依赖均提供多架构版本 |
 | Node.js | 18+ | 仅本地构建 WebUI 时需要 |
 
 ### 版本口径
@@ -43,6 +44,74 @@ docker compose up -d --build
 - 若需 bind 到宿主机目录，可叠加 `docker-compose.override.yml` 或参考下方示例
 - 健康检查：`GET /healthz`
 - 默认 `SHUTDOWN_DESTROY_CONTAINERS=false`，重启 MoeGate 不会删除受管容器
+
+### 架构支持与镜像源（amd64 / arm64）
+
+MoeGate 自身不含架构相关代码。构建使用的基础镜像（`node:22-alpine`、`python:3.11-slim`、取证 sidecar 的 `alpine:3.20`）、前端原生依赖（rolldown / lightningcss）与 Python 依赖（psutil / PyYAML 等）均提供 `linux/amd64` 与 `linux/arm64`（aarch64）版本。在 arm64 主机上直接执行 `docker compose up -d --build` 即可，无需声明 `platform`。
+
+默认使用的镜像源：
+
+| 用途 | 位置 | 说明 |
+|------|------|------|
+| Compose 构建基础镜像 / FRP / Socket Proxy | `docker-compose.yml`、`deploy/compose/*.yml` 默认值 | `docker.1ms.run` 多架构镜像源，amd64 / arm64 共用同一 tag |
+| 单独 `docker build` 的基础镜像 | `Dockerfile` 默认值 | 上游多架构镜像 `node:22-alpine`、`python:3.11-slim`，可用 `--build-arg` 覆盖 |
+| npm | `Dockerfile` 的 `NPM_REGISTRY` | `registry.npmmirror.com` |
+| PyPI | `Dockerfile` 的 `PIP_INDEX_URL` | `mirrors.aliyun.com/pypi/simple/` |
+| Debian APT / Alpine APK | `Dockerfile`、`deploy/tap/Dockerfile` | `mirrors.aliyun.com` |
+
+以上均可覆盖（写入 `.env` 即生效）：
+
+- 构建：`NODE_IMAGE` / `PYTHON_IMAGE` / `NPM_REGISTRY` / `APT_MIRROR` / `PIP_INDEX_URL` / `PIP_TRUSTED_HOST`
+- 可选组件：`DOCKER_SOCKET_PROXY_IMAGE` / `FRPC_IMAGE` / `FRPS_IMAGE`
+
+例如把基础镜像 / FRP 换到另一个 Docker Hub 加速源（DaoCloud）：
+
+```dotenv
+NODE_IMAGE=docker.m.daocloud.io/library/node:22-alpine
+PYTHON_IMAGE=docker.m.daocloud.io/library/python:3.11-slim
+FRPC_IMAGE=docker.m.daocloud.io/snowdreamtech/frpc:0.58.0
+FRPS_IMAGE=docker.m.daocloud.io/snowdreamtech/frps:0.58.0
+# 部分镜像源不代理 tecnativa/docker-socket-proxy（DaoCloud 会返回 403），保持默认 1ms.run
+# DOCKER_SOCKET_PROXY_IMAGE=docker.1ms.run/tecnativa/docker-socket-proxy:latest
+```
+
+注意：华为云 `swr.cn-north-4.myhuaweicloud.com/ddn-k8s/...` 镜像源通常按 CPU 架构分 tag，arm64 需使用 `-linuxarm64` 后缀（如 `node:22-alpine-linuxarm64`）；Compose 默认已改用多架构的 `docker.1ms.run` 源，避免在 arm64 主机上误拉 amd64 镜像。不同加速源的覆盖范围会变化，切换前请先确认目标镜像与架构可用。
+
+`.github/workflows/release.yml` 发布到 GHCR 的镜像由 Buildx 同时构建 `linux/amd64` 与 `linux/arm64`；`docker pull` / `docker compose` 会自动选择当前主机架构。CI 也会用 QEMU 构建并冒烟测试 arm64 镜像。
+
+`Dockerfile` 不声明 `# syntax=docker/dockerfile:1`，以免 BuildKit 额外从 Docker Hub 拉取前端镜像；如果后续手动加回该指令，国内环境可能卡在 `resolve image config for docker-image://docker.io/docker/dockerfile:1`。
+
+MoeGate 创建的题目镜像（Dockerfile 中的 `FROM`、手动 `docker pull`）若未写镜像源前缀，仍会从 Docker Hub 拉取，建议给宿主机 Docker Daemon 配置国内加速源，示例见 [deploy/docker/daemon.json.example](../deploy/docker/daemon.json.example)（已有配置请合并 `registry-mirrors`，不要直接覆盖）：
+
+```bash
+sudo mkdir -p /etc/docker
+sudo cp deploy/docker/daemon.json.example /etc/docker/daemon.json
+sudo systemctl restart docker
+```
+
+`registry-mirrors` 仅对 `docker.io` 生效；使用其他仓库地址的镜像需自行替换前缀。`examples/challenges/` 中的题库 Dockerfile 已默认使用国内多架构 Python 基础镜像，并可用 `--build-arg PYTHON_IMAGE=...` 覆盖。
+
+验证当前构建架构：
+
+```bash
+docker version --format '{{.Server.Arch}}'                        # arm64
+docker compose up -d --build
+docker image inspect moegate:latest --format '{{.Architecture}}'  # arm64
+```
+
+如需在 amd64 机器上交叉构建 arm64（需 buildx 与 QEMU/binfmt）：
+
+```bash
+docker buildx build --platform linux/arm64 -t moegate:arm64 --load .
+# 同时发布两种架构（需要推送到镜像仓库）：
+docker buildx build --platform linux/amd64,linux/arm64 -t <registry>/moegate:latest --push .
+```
+
+取证 sidecar 默认使用国内多架构 Alpine 镜像并改用阿里云 apk 源，也可提前构建（覆盖镜像源时加 `--build-arg ALPINE_IMAGE=...`）：
+
+```bash
+docker build -t moegate-tap:latest deploy/tap
+```
 
 ### 数据目录 bind 挂载（可选）
 
@@ -114,7 +183,7 @@ SSE 并发另有硬上限 `SSE_MAX_CONCURRENT_STREAMS`（默认 8），超出直
 | `LOCK_RUNTIME_QUOTA_TO_BOOT` | | 禁止运行态 API 抬高 `MAX_CONTAINERS` / `MAX_RENEW_TIMES`（默认 `true`） |
 | `ENABLE_PUBLIC_METRICS` | | 注册 `/metrics` 端点（须配合 `METRICS_TOKEN`；生产模式启用时 token 必填） |
 | `METRICS_TOKEN` | 启用 `/metrics` 时 **是** | 抓取 `/metrics` 时须在请求头携带 `X-Metrics-Token`（不支持 query token；未配置 token 时返回 401） |
-| `IMAGE_SOURCE` | | 全局镜像前缀，拉取镜像时自动拼接 |
+| `IMAGE_SOURCE` | | 全局镜像前缀，拉取镜像时自动拼接（如 `docker.1ms.run`） |
 | `ALLOW_BUILD_IMAGE_REUSE` | | 同名 tag 是否跳过重建（默认 `true`）；关复用后每次强制 build，`delete_image` 更安全 |
 | `IMAGE_PULL_TIMEOUT_SEC` | | 镜像自动拉取的总时长上限（默认 `300`）；仓库不可达时不再无限挂起 |
 | `MOEGATE_NODE_SECRET` | | 调用者身份签名密钥；留空则不按归属隔离（见 [identity.md](identity.md)） |
@@ -261,7 +330,7 @@ cd frontend && npm run build               # 同时校验模板可编译
 
 测试自带最小运行环境（`tests/conftest.py`），不需要准备 `.env`，也不会写入真实的 `ALLOWED_BASE_DIR`。
 
-CI（`.github/workflows/ci.yml`）会依次执行：前端测试 + 构建、后端 ruff + pytest、pip-audit + bandit、Docker 构建与接口冒烟。提交前本地跑一遍上述命令即可覆盖大部分失败原因。
+CI（`.github/workflows/ci.yml`）会依次执行：前端测试 + 构建、后端 ruff + pytest、pip-audit + bandit、Docker 构建（amd64 + arm64，arm64 经 QEMU）与接口冒烟。提交前本地跑一遍上述命令即可覆盖大部分失败原因。
 
 ## Compose 启动策略
 
