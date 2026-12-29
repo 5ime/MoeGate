@@ -81,6 +81,7 @@ MoeGate 通过 **Docker SDK 直接创建容器**（非 `docker compose` CLI）�
 | `volumes` | **仅 bind mount**；宿主机路径须在 `ALLOWED_BASE_DIR` 内，禁止挂载 Docker Socket 等敏感路径 |
 | `privileged` | 特权容器（`COMPOSE_POLICY=strict` 时拒绝；`ctf` 放行但会在 `compose_warnings` 提示） |
 | `cap_add` / `cap_drop` | Linux capabilities（strict 模式拒绝高危 cap；ctf 模式对高危 cap 给出提示） |
+| `mem_limit` | 单服务内存上限（`768m` / `2g` / 字节数）。优先级：请求传入的 `memory_limit` > 本字段 > 平台默认值。与 `deploy.resources.limits` 不同，这是生效字段 |
 | `depends_on` | 仅决定**启动顺序**，不等待 healthcheck |
 | API `resource_limits` | 内存/CPU 限制（映射到容器创建参数）；单容器上限 64G / 64 核 |
 
@@ -97,7 +98,7 @@ MoeGate 通过 **Docker SDK 直接创建容器**（非 `docker compose` CLI）�
 |------|------|------|
 | `network_mode: host` | 绕过端口映射与 FRP 注册 | 用 `ports` + 受管 `networks` |
 | `healthcheck` | SDK 不实现 health 等待；`depends_on` 只保证启动顺序 | 平台侧 HTTP/TCP 探测，或题面入口自己重试依赖 |
-| `deploy` | 除 API 传入 `resource_limits` 外不生效 | 创建请求传 `memory_limit` / `cpu_limit` |
+| `deploy` | 除 API 传入 `resource_limits` 外不生效 | 创建请求传 `memory_limit` / `cpu_limit`，或按 service 写 `mem_limit` |
 | `ipc: host` / `pid: host` | 未通过 SDK 实现；strict 模式额外拒绝 | 不要依赖宿主机 IPC/PID |
 | named volume（如 `mydata:/data`） | 不落平台可控路径，难审计与清理 | bind mount，宿主机路径须在 `ALLOWED_BASE_DIR` 内 |
 

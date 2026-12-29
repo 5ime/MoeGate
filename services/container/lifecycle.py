@@ -25,6 +25,9 @@ from services.container.builder import (
     start_container_from_source_streaming,
 )
 from services.container.info import _add_frp_mapping_info
+from services.container.resource_limits import (
+    extract_resource_limits as _extract_resource_limits,  # noqa: F401
+)
 from services.container.single_container import (
     start_from_image,
     start_from_image_streaming,
@@ -90,63 +93,6 @@ def _normalize_source_mode(data: Dict[str, Any]) -> str:
     if path:
         return "path"
     raise ValidationError("缺少必要字段: path 或 image")
-
-
-# 资源上限护栏：请求里能带 memory_limit / cpu_limit，若完全不设边界，
-# 一次请求就能要走整机资源（或把非法字符串直接喂给 Docker 拿到 500）。
-_MEMORY_LIMIT_RE = re.compile(r"^(\d+(?:\.\d+)?)\s*([bkmg]b?)?$", re.IGNORECASE)
-_MEMORY_UNIT_BYTES = {
-    "": 1, "b": 1,
-    "k": 1024, "kb": 1024,
-    "m": 1024 ** 2, "mb": 1024 ** 2,
-    "g": 1024 ** 3, "gb": 1024 ** 3,
-}
-_MAX_MEMORY_BYTES = 64 * 1024 ** 3
-_MAX_CPU_CORES = 64.0
-
-
-def _extract_resource_limits(data: Dict[str, Any]) -> Dict[str, Any]:
-    resource_limits: Dict[str, Any] = {}
-
-    memory_limit = data.get("memory_limit", data.get("mem_limit"))
-    if memory_limit is not None:
-        memory_limit = str(memory_limit).strip()
-        if not memory_limit:
-            raise ValidationError("memory_limit 不能为空")
-        match = _MEMORY_LIMIT_RE.match(memory_limit)
-        if not match:
-            raise ValidationError("memory_limit 格式非法，示例: 512m / 2g / 1048576")
-        amount = float(match.group(1))
-        unit = (match.group(2) or "").lower()
-        if amount * _MEMORY_UNIT_BYTES[unit] > _MAX_MEMORY_BYTES:
-            raise ValidationError(
-                f"memory_limit 超过单容器上限 {_MAX_MEMORY_BYTES // (1024 ** 3)}G"
-            )
-        resource_limits["memory_limit"] = memory_limit
-
-    cpu_limit_raw = data.get("cpu_limit")
-    if cpu_limit_raw is not None:
-        try:
-            cpu_limit = float(cpu_limit_raw)
-        except (ValueError, TypeError):
-            raise ValidationError("cpu_limit 必须是数字")
-        if cpu_limit <= 0:
-            raise ValidationError("cpu_limit 必须大于 0")
-        if cpu_limit > _MAX_CPU_CORES:
-            raise ValidationError(f"cpu_limit 超过单容器上限 {_MAX_CPU_CORES:g} 核")
-        resource_limits["cpu_limit"] = cpu_limit
-
-    cpu_shares_raw = data.get("cpu_shares")
-    if cpu_shares_raw is not None:
-        try:
-            cpu_shares = int(cpu_shares_raw)
-        except (ValueError, TypeError):
-            raise ValidationError("cpu_shares 必须是整数")
-        if cpu_shares < 0:
-            raise ValidationError("cpu_shares 不能为负数")
-        resource_limits["cpu_shares"] = cpu_shares
-
-    return resource_limits
 
 
 def _validate_host_port_range(host_port: int, min_port: int, max_port: int) -> None:

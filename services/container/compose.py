@@ -36,6 +36,7 @@ from services.container.container_create import (
 from services.container.info import get_container_info
 from services.container.network_pool import ensure_compose_networks as _ensure_compose_networks
 from services.container.port_manager import process_service_ports
+from services.container.resource_limits import normalize_memory_limit
 from services.container.single_container import (
     build_or_get_image,
     build_or_get_image_streaming,
@@ -214,6 +215,22 @@ def _normalize_cap_list(raw: Any) -> Optional[List[str]]:
     return [text] if text else None
 
 
+def _resolve_service_resource_limits(
+    service: Dict[str, Any],
+    service_name: str,
+    base_limits: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """合并单个 service 的资源限制：请求传参 > compose mem_limit > MoeGate 默认值。"""
+    limits = dict(base_limits or {})
+    raw = service.get("mem_limit")
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return limits
+    compose_memory = normalize_memory_limit(raw, field=f"服务 {service_name} 的 mem_limit")
+    if not limits.get("memory_limit"):
+        limits["memory_limit"] = compose_memory
+    return limits
+
+
 def _build_port_bindings(port_specs: List[str], service_name: str) -> Tuple[Dict[str, tuple], List[int]]:
     """把 compose 的 ports 列表转成 SDK 绑定，并返回需要回收的宿主机端口。"""
     bindings: Dict[str, tuple] = {}
@@ -307,6 +324,11 @@ def _iter_compose_start(
             logger.warning(flag_warning)
             compose_warnings.append(flag_warning)
 
+        service_limits_by_name = {
+            name: _resolve_service_resource_limits(service, name, resource_limits)
+            for name, service in ordered_services
+        }
+
         for name, service in ordered_services:
             if multi_service:
                 service["container_name"] = str(uuid.uuid4())
@@ -336,6 +358,7 @@ def _iter_compose_start(
             service["_primary_network"] = primary_network
             service["_extra_networks"] = extra_networks
             service["_resolved_volumes"] = resolve_compose_service_volumes(compose_path, name, service)
+            service_limits = service_limits_by_name[name]
 
             built_image = None
             if service.get("build"):
@@ -388,7 +411,7 @@ def _iter_compose_start(
             container = create_container_from_service(
                 service,
                 app_config,
-                resource_limits=resource_limits,
+                resource_limits=service_limits,
                 max_time=max_time,
                 creation_meta=meta,
             )
