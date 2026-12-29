@@ -36,7 +36,11 @@ from services.container.container_create import (
 from services.container.info import get_container_info
 from services.container.network_pool import ensure_compose_networks as _ensure_compose_networks
 from services.container.port_manager import process_service_ports
-from services.container.resource_limits import normalize_memory_limit
+from services.container.resource_limits import (
+    normalize_cpu_limit,
+    normalize_cpu_shares,
+    normalize_memory_limit,
+)
 from services.container.single_container import (
     build_or_get_image,
     build_or_get_image_streaming,
@@ -220,14 +224,24 @@ def _resolve_service_resource_limits(
     service_name: str,
     base_limits: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """合并单个 service 的资源限制：请求传参 > compose mem_limit > MoeGate 默认值。"""
+    """合并单个 service 的资源限制：请求传参 > compose 字段 > MoeGate 默认值。"""
     limits = dict(base_limits or {})
+
     raw = service.get("mem_limit")
-    if raw is None or (isinstance(raw, str) and not raw.strip()):
-        return limits
-    compose_memory = normalize_memory_limit(raw, field=f"服务 {service_name} 的 mem_limit")
-    if not limits.get("memory_limit"):
-        limits["memory_limit"] = compose_memory
+    if raw is not None and not (isinstance(raw, str) and not raw.strip()):
+        compose_memory = normalize_memory_limit(raw, field=f"服务 {service_name} 的 mem_limit")
+        limits.setdefault("memory_limit", compose_memory)
+
+    raw = service.get("cpus")
+    if raw is not None and not (isinstance(raw, str) and not raw.strip()):
+        compose_cpu = normalize_cpu_limit(raw, field=f"服务 {service_name} 的 cpus")
+        limits.setdefault("cpu_limit", compose_cpu)
+
+    raw = service.get("cpu_shares")
+    if raw is not None and not (isinstance(raw, str) and not raw.strip()):
+        compose_shares = normalize_cpu_shares(raw, field=f"服务 {service_name} 的 cpu_shares")
+        limits.setdefault("cpu_shares", compose_shares)
+
     return limits
 
 

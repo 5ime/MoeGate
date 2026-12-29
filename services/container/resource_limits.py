@@ -35,6 +35,34 @@ def normalize_memory_limit(raw: Any, *, field: str = "memory_limit") -> str:
     return text
 
 
+def normalize_cpu_limit(raw: Any, *, field: str = "cpu_limit") -> float:
+    """校验 CPU 核数限制并返回 float。"""
+    if isinstance(raw, bool):
+        raise ValidationError(f"{field} 必须是数字")
+    try:
+        cpu_limit = float(raw)
+    except (ValueError, TypeError):
+        raise ValidationError(f"{field} 必须是数字")
+    if cpu_limit <= 0:
+        raise ValidationError(f"{field} 必须大于 0")
+    if cpu_limit > _MAX_CPU_CORES:
+        raise ValidationError(f"{field} 超过单容器上限 {_MAX_CPU_CORES:g} 核")
+    return cpu_limit
+
+
+def normalize_cpu_shares(raw: Any, *, field: str = "cpu_shares") -> int:
+    """校验 CPU 权重（cpu_shares）并返回 int。"""
+    if isinstance(raw, bool) or (isinstance(raw, float) and not raw.is_integer()):
+        raise ValidationError(f"{field} 必须是整数")
+    try:
+        cpu_shares = int(raw)
+    except (ValueError, TypeError):
+        raise ValidationError(f"{field} 必须是整数")
+    if cpu_shares < 0:
+        raise ValidationError(f"{field} 不能为负数")
+    return cpu_shares
+
+
 def extract_resource_limits(data: Dict[str, Any]) -> Dict[str, Any]:
     resource_limits: Dict[str, Any] = {}
 
@@ -44,24 +72,10 @@ def extract_resource_limits(data: Dict[str, Any]) -> Dict[str, Any]:
 
     cpu_limit_raw = data.get("cpu_limit")
     if cpu_limit_raw is not None:
-        try:
-            cpu_limit = float(cpu_limit_raw)
-        except (ValueError, TypeError):
-            raise ValidationError("cpu_limit 必须是数字")
-        if cpu_limit <= 0:
-            raise ValidationError("cpu_limit 必须大于 0")
-        if cpu_limit > _MAX_CPU_CORES:
-            raise ValidationError(f"cpu_limit 超过单容器上限 {_MAX_CPU_CORES:g} 核")
-        resource_limits["cpu_limit"] = cpu_limit
+        resource_limits["cpu_limit"] = normalize_cpu_limit(cpu_limit_raw)
 
     cpu_shares_raw = data.get("cpu_shares")
     if cpu_shares_raw is not None:
-        try:
-            cpu_shares = int(cpu_shares_raw)
-        except (ValueError, TypeError):
-            raise ValidationError("cpu_shares 必须是整数")
-        if cpu_shares < 0:
-            raise ValidationError("cpu_shares 不能为负数")
-        resource_limits["cpu_shares"] = cpu_shares
+        resource_limits["cpu_shares"] = normalize_cpu_shares(cpu_shares_raw)
 
     return resource_limits
